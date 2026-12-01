@@ -73,7 +73,7 @@ The following keywords are reserved:
 |----------------|-----------------------------------------------------------------------------|
 | fn             | Declares a function                                                         |
 | struct         | Declares a structure                                                        |
-| this           | The instance on which a structure method was call on (see Segment 4.5.2     | 
+| this           | The instance on which a structure method was call on (see Segment 4.5.2)    | 
 | if             | Conditional execution                                                       |
 | else           | Defines the alternative branch of a conditional statement                   |
 | while          | Defines a while loop                                                        |
