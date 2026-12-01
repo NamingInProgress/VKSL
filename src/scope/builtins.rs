@@ -1,8 +1,10 @@
 use std::mem;
 use itertools::Itertools;
+use mvutils::utils::TetrahedronOp;
 use mvutils_proc_macro::TryFromString;
 use crate::scope::ast::Literal;
 use crate::scope::ast::ty::Type;
+use crate::scope::const_eval::__inner_map;
 
 #[derive(Copy, Clone, Debug, PartialEq, TryFromString)]
 pub enum BuiltinFn {
@@ -1013,17 +1015,81 @@ impl BuiltinFn {
                         (Literal::$t4(a), Literal::$t4(b)) => Ok(Literal::$t4(a.into_iter().zip(b.into_iter()).map(|($name1, $name2)| $expr).collect_array::<4>().unwrap()))
                         ),*,
                         $(
-                        (Literal::$t2(a), Literal::$t1($name2)) => Ok(Literal::$t2(a.into_iter().map(|$name1| $expr).collect_array::<2>().unwrap()))
+                        (Literal::$t2(a), Literal::$t1($name2)) => Ok(Literal::$t2(a.map(|$name1| $expr)))
                         ),*,
                         $(
-                        (Literal::$t3(a), Literal::$t1($name2)) => Ok(Literal::$t3(a.into_iter().map(|$name1| $expr).collect_array::<3>().unwrap()))
+                        (Literal::$t3(a), Literal::$t1($name2)) => Ok(Literal::$t3(a.map(|$name1| $expr)))
                         ),*,
                         $(
-                        (Literal::$t4(a), Literal::$t1($name2)) => Ok(Literal::$t4(a.into_iter().map(|$name1| $expr).collect_array::<4>().unwrap()))
+                        (Literal::$t4(a), Literal::$t1($name2)) => Ok(Literal::$t4(a.map(|$name1| $expr)))
                         ),*,
                         _ => Err(BuiltinFnError::IllegalParams),
                     }
                 }
+            };
+        }
+
+        macro_rules! per_field_fn3_2_3_same_type_opt {
+            (
+                ($($t1:ident),*),
+                ($($t2:ident),*),
+                ($($t3:ident),*),
+                ($($t4:ident),*),
+                ($name1:ident, $name2:ident, $name3:ident) => $expr:expr
+            ) => {
+                if params.len() != 3 {
+                    return Err(BuiltinFnError::IllegalParamCount);
+                }
+                else {
+                    match (params[0].clone(), params[1].clone(), params[2].clone()) {
+                        $(
+                        (Literal::$t1($name1), Literal::$t1($name2), Literal::$t1($name3)) => Ok(Literal::$t1($expr))
+                        ),*,
+                        $(
+                        (Literal::$t2(a), Literal::$t2(b), Literal::$t2(c)) =>
+                            Ok(Literal::$t2(a.into_iter().zip(b.into_iter().zip(c.into_iter())).map(|($name1, $name2, $name3)| $expr).collect_array::<2>().unwrap()))
+                        ),*,
+                        $(
+                        (Literal::$t3(a), Literal::$t3(b), Literal::$t3(c)) =>
+                            Ok(Literal::$t3(a.into_iter().zip(b.into_iter().zip(c.into_iter())).map(|($name1, $name2, $name3)| $expr).collect_array::<3>().unwrap()))
+                        ),*,
+                        $(
+                        (Literal::$t4(a), Literal::$t4(b), Literal::$t4(c)) =>
+                            Ok(Literal::$t4(a.into_iter().zip(b.into_iter().zip(c.into_iter())).map(|($name1, $name2, $name3)| $expr).collect_array::<4>().unwrap()))
+                        ),*,
+                        $(
+                        (Literal::$t2(a), Literal::$t1($name2), Literal::t1($name3)) => Ok(Literal::$t2(a.map(|$name1| $expr)))
+                        ),*,
+                        $(
+                        (Literal::$t3(a), Literal::$t1($name2), Literal::t1($name3)) => Ok(Literal::$t3(a.map(|$name1| $expr)))
+                        ),*,
+                        $(
+                        (Literal::$t4(a), Literal::$t1($name2), Literal::t1($name3)) => Ok(Literal::$t4(a.map(|$name1| $expr)))
+                        ),*,
+                        _ => Err(BuiltinFnError::IllegalParams),
+                    }
+                }
+            };
+        }
+
+        macro_rules! per_field_single_or_same_param_2 {
+            (($(($t1:ident, $t2:ident, $t3:ident, $t4:ident)),*), ($name1:ident, $name2:ident) => $expr:expr) => {
+                if params.len() != 2 {
+                    return Err(BuiltinFnError::IllegalParamCount);
+                }
+                else
+                { match (params[0], params[1]) {
+                    $(
+                        (Literal::$t1($name1), Literal::$t1($name2)) => Ok(Literal::$t1($expr)),
+                        (Literal::$t2(a), Literal::$t2(b)) => Ok(Literal::$t2(__inner_map(a, b, |$name1, $name2| $expr))),
+                        (Literal::$t3(a), Literal::$t3(b)) => Ok(Literal::$t3(__inner_map(a, b, |$name1, $name2| $expr))),
+                        (Literal::$t4(a), Literal::$t4(b)) => Ok(Literal::$t4(__inner_map(a, b, |$name1, $name2| $expr))),
+
+                        (Literal::$t2(a), Literal::$t1($name2)) => Ok(Literal::$t2(a.map(|$name1| $expr))),
+                        (Literal::$t3(a), Literal::$t1($name2)) => Ok(Literal::$t3(a.map(|$name1| $expr))),
+                        (Literal::$t4(a), Literal::$t1($name2)) => Ok(Literal::$t4(a.map(|$name1| $expr))),
+                    )*
+                }}
             };
         }
 
@@ -1039,61 +1105,125 @@ impl BuiltinFn {
             };
         }
 
+        macro_rules! per_field_fn_genitype {
+            ($name:ident => $expr:expr) => {
+                per_field_fn!((IntLit), (IVec2), (IVec3), (IVec4), $name => $expr)
+            }
+        }
+
+        macro_rules! per_field_fn2_genitype {
+            (($name:ident, $name2:ident) => $expr:expr) => {
+                per_field_fn2!((IntLit), (IVec2), (IVec3), (IVec4), ($name1, $name2) => $expr)
+            }
+        }
+
+        macro_rules! per_field_fn_genutype {
+            ($name:ident => $expr:expr) => {
+                per_field_fn!((UIntLit), (UVec2), (UVec3), (UVec4), $name => $expr)
+            }
+        }
+
+        macro_rules! per_field_fn2_genutype {
+            (($name:ident, $name2:ident) => $expr:expr) => {
+                per_field_fn2!((UIntLit), (UVec2), (UVec3), (UVec4), ($name1, $name2) => $expr)
+            }
+        }
+
+        macro_rules! per_field_fn_combinedtype {
+            ($name:ident => $expr:expr) => {
+                match params[0] {
+                    Literal::FloatLit(_) | Literal::DoubleLit(_) | Literal::Vec2(_) | Literal::DVec2(_) | Literal::Vec3(_)
+                        | Literal::DVec3(_) | Literal::Vec4(_) | Literal::DVec4(_) => per_field_fn_floatlike!($name => $expr),
+                    Literal::IntLit(_) | Literal::IVec2(_) | Literal::IVec3(_) | Literal::IVec3(_) => per_field_fn_genitype!($name => $expr),
+                    Literal::UIntLit(_) | Literal::UVec2(_) | Literal::UVec3(_) | Literal::UVec3(_) => per_field_fn_genutype!($name => $expr),
+                    _ => Err(BuiltinFnError::IllegalParams),
+                }
+            };
+        }
+
+        macro_rules! per_field_fn2_combinedtype {
+            (($name1:ident, $name2:ident) => $expr:expr) => {
+                per_field_fn2!(
+                    (FloatLit, DoubleLit, IntLit, UIntLit),
+                    (Vec2, DVec2, IVec2, UVec2),
+                    (Vec3, DVec3, IVec3, UVec3),
+                    (Vec4, DVec4, IVec4, UVec4),
+                    ($name1, $name2) => $expr
+                )
+            };
+        }
+
         match self {
+            // region Primitive
             BuiltinFn::F32 => constructor_t1!(FloatLit),
             BuiltinFn::Int => constructor_t1!(IntLit),
             BuiltinFn::Bool => constructor_t1!(BoolLit),
             BuiltinFn::F64 => constructor_t1!(DoubleLit),
             BuiltinFn::Uint => constructor_t1!(UIntLit),
+            // endregion
 
-
-
+            // region Vectors
+            // region Vec2
             BuiltinFn::Vec2 => constructor_t2!(FloatLit, Vec2),
             BuiltinFn::IVec2 => constructor_t2!(IntLit, IVec2),
             BuiltinFn::BVec2 => constructor_t2!(BoolLit, BVec2),
             BuiltinFn::DVec2 => constructor_t2!(DoubleLit, DVec2),
             BuiltinFn::UVec2 => constructor_t2!(UIntLit, UVec2),
+            // endregion
 
-            BuiltinFn::Mat2 => constructor_t2!(Vec2, Mat2),
-            BuiltinFn::Mat3x2 => constructor_t2!(Vec3, Mat3x2),
-            BuiltinFn::Mat4x2 => constructor_t2!(Vec4, Mat4x2),
-
-            BuiltinFn::DMat2 => constructor_t2!(DVec2, DMat2),
-            BuiltinFn::DMat3x2 => constructor_t2!(DVec3, DMat3x2),
-            BuiltinFn::DMat4x2 => constructor_t2!(DVec4, DMat4x2),
-
-
-
+            // region Vec3
             BuiltinFn::Vec3 => constructor_t3!(FloatLit, Vec2, Vec3),
             BuiltinFn::IVec3 => constructor_t3!(IntLit, IVec2, IVec3),
             BuiltinFn::BVec3 => constructor_t3!(BoolLit, BVec2, BVec3),
             BuiltinFn::DVec3 => constructor_t3!(DoubleLit, DVec2, DVec3),
             BuiltinFn::UVec3 => constructor_t3!(UIntLit, UVec2, UVec3),
+            // endregion
 
-            BuiltinFn::Mat2x3 => constructor_t3!(Vec2, Mat2, Mat2x3),
-            BuiltinFn::Mat3 => constructor_t3!(Vec3, Mat3x2, Mat3),
-            BuiltinFn::Mat4x3 => constructor_t3!(Vec4, Mat4x2, Mat4x3),
-
-            BuiltinFn::DMat2x3 => constructor_t3!(DVec2, DMat2, DMat2x3),
-            BuiltinFn::DMat3 => constructor_t3!(DVec3, DMat3x2, DMat3),
-            BuiltinFn::DMat4x3 => constructor_t3!(DVec4, DMat4x2, DMat4x3),
-
-
-
+            // region Vec4
             BuiltinFn::Vec4 => constructor_t4!(FloatLit, Vec2, Vec3, Vec4),
             BuiltinFn::IVec4 => constructor_t4!(IntLit, IVec2, IVec3, IVec4),
             BuiltinFn::BVec4 => constructor_t4!(BoolLit, BVec2, BVec3, BVec4),
             BuiltinFn::DVec4 => constructor_t4!(DoubleLit, DVec2, DVec3, DVec4),
             BuiltinFn::UVec4 => constructor_t4!(UIntLit, UVec2, UVec3, UVec4),
+            // endregion
+            // endregion
+
+            // region Matrices
+            // region Mat2
+            BuiltinFn::Mat2 | BuiltinFn::Mat2x2 => constructor_t2!(Vec2, Mat2),
+            BuiltinFn::DMat2 | BuiltinFn::DMat2x2 => constructor_t2!(DVec2, DMat2),
+
+            BuiltinFn::Mat2x3 => constructor_t3!(Vec2, Mat2, Mat2x3),
+            BuiltinFn::DMat2x3 => constructor_t3!(DVec2, DMat2, DMat2x3),
 
             BuiltinFn::Mat2x4 => constructor_t4!(Vec2, Mat2, Mat2x3, Mat2x4),
-            BuiltinFn::Mat3x4 => constructor_t4!(Vec3, Mat3x2, Mat3, Mat3x4),
-            BuiltinFn::Mat4 => constructor_t4!(Vec4, Mat4x2, Mat4x3, Mat4),
-
             BuiltinFn::DMat2x4 => constructor_t4!(DVec2, DMat2, DMat2x3, DMat2x4),
-            BuiltinFn::DMat3x4 => constructor_t4!(DVec3, DMat3x2, DMat3, DMat3x4),
-            BuiltinFn::DMat4 => constructor_t4!(DVec4, DMat4x2, DMat4x3, DMat4),
+            // endregion
 
+            // region Mat3
+            BuiltinFn::Mat3 | BuiltinFn::Mat3x3 => constructor_t3!(Vec3, Mat3x2, Mat3),
+            BuiltinFn::DMat3 | BuiltinFn::DMat3x3 => constructor_t3!(DVec3, DMat3x2, DMat3),
+
+            BuiltinFn::Mat3x2 => constructor_t2!(Vec3, Mat3x2),
+            BuiltinFn::DMat3x2 => constructor_t2!(DVec3, DMat3x2),
+
+            BuiltinFn::Mat3x4 => constructor_t4!(Vec3, Mat3x2, Mat3, Mat3x4),
+            BuiltinFn::DMat3x4 => constructor_t4!(DVec3, DMat3x2, DMat3, DMat3x4),
+            // endregion
+
+            // region Mat4
+            BuiltinFn::Mat4 | BuiltinFn::Mat4x4 => constructor_t4!(Vec4, Mat4x2, Mat4x3, Mat4),
+            BuiltinFn::DMat4 | BuiltinFn::DMat4x4 => constructor_t4!(DVec4, DMat4x2, DMat4x3, DMat4),
+
+            BuiltinFn::Mat4x2 => constructor_t2!(Vec4, Mat4x2),
+            BuiltinFn::DMat4x2 => constructor_t2!(DVec4, DMat4x2),
+
+            BuiltinFn::Mat4x3 => constructor_t3!(Vec4, Mat4x2, Mat4x3),
+            BuiltinFn::DMat4x3 => constructor_t3!(DVec4, DMat4x2, DMat4x3),
+            // endregion
+            // endregion
+
+            // region Math
             BuiltinFn::Radians => per_field_fn_floatlike!(f => f.to_radians()),
             BuiltinFn::Degrees => per_field_fn_floatlike!(f => f.to_degrees()),
             BuiltinFn::Sin => per_field_fn_floatlike!(f => f.sin()),
@@ -1120,7 +1250,37 @@ impl BuiltinFn {
 
             BuiltinFn::FloatBitsToInt => Err(BuiltinFnError::NotImplemented),
             
+            BuiltinFn::Abs => per_field_fn_combinedtype!(f => f.abs()),
+            BuiltinFn::Sign => per_field_fn_combinedtype!(f => f.signum()),
+            BuiltinFn::Floor => per_field_fn_floatlike!(f => f.floor()),
+            BuiltinFn::Trunc => per_field_fn_floatlike!(f => f.trunc()),
+            BuiltinFn::Round => per_field_fn_floatlike!(f => f.round()),
+            BuiltinFn::RoundEven => per_field_fn_floatlike!(f => f.round_ties_even()),
+            BuiltinFn::Ceil => per_field_fn_floatlike!(f => f.ceil()),
+            BuiltinFn::Fract => per_field_fn_floatlike!(f => f.fract()),
+            BuiltinFn::Mod => per_field_single_or_same_param_2!(((FloatLit, Vec2, Vec3, Vec4), (DoubleLit, DVec2, DVec3, DVec4)),
+                (f1, f2) => f1 - f2 * (f1 / f2).floor()),
+            BuiltinFn::Min => per_field_fn2_combinedtype!((f1, f2) => f1.min(f2)),
+            BuiltinFn::Max => per_field_fn2_combinedtype!((f1, f2) => f1.max(f2)),
+            BuiltinFn::Clamp => per_field_fn3_2_3_same_type_opt!((FloatLit, DoubleLit, IntLit, UIntLit),
+                (Vec2, DVec2, IVec2, UVec2), (Vec3, DVec3, IVec3, UVec3), (Vec4, DVec4, IVec4, UVec4), (f1, f2, f3) => f1.clamp(f2, f3)),
+            // endregion
+
             _ => Err(BuiltinFnError::NotConstable),
         }
+    }
+}
+
+trait MathForUint {
+    fn abs(self) -> Self;
+    fn signum(self) -> Self;
+}
+
+impl MathForUint for u32 {
+    fn abs(self) -> Self {
+        self
+    }
+    fn signum(self) -> Self {
+        (self > 0).yn(1, 0)
     }
 }

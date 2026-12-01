@@ -61,3 +61,6 @@ struct Test {
     b: int[1];
 }
 
+let mutable: int;
+const immutable: int = (mutable = 10);
+

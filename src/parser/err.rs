@@ -91,6 +91,7 @@ pub enum ParseErrType {
     IllegalUnaryType(Type, &'static str),
     CompilerVersionAlpha,
     IncludeNotFound(String),
+    InvalidBinaryOperationForTypes(Type, Type, Operator)
 }
 
 impl ParseErrType {
@@ -280,6 +281,9 @@ impl ParseErrType {
             ParseErrType::IncludeNotFound(include) => {
                 format!("could not find file `{include}`")
             }
+            ParseErrType::InvalidBinaryOperationForTypes(lhs, rhs, op) => {
+                format!("Binary operation `{op}` can not be applied to types `{lhs}` and `{rhs}`")
+            }
             ParseErrType::CompilerVersionAlpha => {
                 "sad as it may be, the compiler is still in alpha and we do not support everything we should yet".to_string()
             }
@@ -346,6 +350,7 @@ impl ParseErrType {
             ParseErrType::IllegalParams(_) => "illegal function call".to_string(),
             ParseErrType::IllegalUnaryType(_, _) => "illegal type into unary operator".to_string(),
             ParseErrType::IncludeNotFound(_) => "invalid include".to_string(),
+            ParseErrType::InvalidBinaryOperationForTypes(_, _, _) => "invalid binary operation for provided types".to_string(),
             ParseErrType::CompilerVersionAlpha => "be excited for the update!".to_string(),
         }
     }

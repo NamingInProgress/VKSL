@@ -10,8 +10,21 @@ use crate::token::{Operator, TokCtx};
 use crate::{parser, symbol};
 use mvutils::enum_val_ref_mut;
 use std::collections::{HashMap, HashSet};
+use std::convert::identity;
 use itertools::Itertools;
 use crate::scope::builtins::BuiltinFnError;
+
+pub fn __inner_map<const N: usize, T, U, R, F: Fn(T, U) -> R>(a: [T; N], b: [U; N], f: F) -> [R; N] {
+    a.into_iter().zip(b.into_iter()).map(|(a, b)| f(a, b)).collect_array::<N>().unwrap()
+}
+
+pub fn __inner_map3<const N: usize, T, U, V, R, F: Fn(T, U, V) -> R>(a: [T; N], b: [U; N], c: [V; N], f: F) -> [R; N] {
+    a.into_iter().zip(b.into_iter()).zip(c.into_iter()).map(|((a, b), c)| f(a, b)).collect_array::<N>().unwrap()
+}
+
+pub fn identity_copy<T: Copy>(t: &T) -> T {
+    *t
+}
 
 pub fn collapse_constants(mut ast: Ast, scope: &SharedScope) -> parser::Result<Ast> {
     let mut new_ast = Vec::with_capacity(ast.len());
@@ -96,7 +109,7 @@ fn handle_stmt(stmt: Stmt, scope: &SharedScope) -> parser::Result<Stmt> {
                     if sym.ty.as_ref().expect("all consts have type") != &lit.lit.ty() {
                         return Err(ParseErr {
                             ty: ParseErrType::TypeError(sym.ty.take().unwrap(), lit.lit.ty()),
-                            hint: Some(format!("change type of the constant: `const {}: {} = {};`", sym.name.val, lit.lit.ty().as_raw(), lit.lit_tkn.get_parts().2)),
+                            hint: Some(format!("change type of the constant: `const {}: {} = {};`", sym.name.val, lit.lit.ty().as_raw(), lit.lit_tkn)),
                             ctx: lit.lit_tkn,
                         })
                     }
@@ -233,7 +246,7 @@ fn handle_type(ty: Type, scope: &SharedScope) -> parser::Result<Type> {
                     Literal::FloatLit(_) | Literal::DoubleLit(_) => {
                         return Err(ParseErr {
                             ty: ParseErrType::IllegalArrayDim(value.lit.ty()),
-                            hint: Some(format!("try casting the size to a uint: `{}[{} as uint]`", a.component.as_raw(), value.lit_tkn.get_parts().2)),
+                            hint: Some(format!("try casting the size to a uint: `{}[{} as uint]`", a.component.as_raw(), value.lit_tkn)),
                             ctx: value.lit_tkn,
                         })
                     }
@@ -530,7 +543,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
                         return Err(ParseErr {
                             ty: ParseErrType::IllegalSwizzleComponent(e),
                             ctx: a.child.tkn,
-                            hint: Some(format!("remove `{}` from swizzle: `{}.{}`", e, literal.lit_tkn.get_parts().2, corrected)),
+                            hint: Some(format!("remove `{}` from swizzle: `{}.{}`", e, literal.lit_tkn, corrected)),
                         });
                     }
                 };
@@ -540,7 +553,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
                     return Err(ParseErr {
                         ty: ParseErrType::SwizzleTooLong,
                         ctx: a.child.tkn,
-                        hint: Some(format!("remove trailing components from swizzle: `{}.{}`", literal.lit_tkn.get_parts().2, new_swizzle)),
+                        hint: Some(format!("remove trailing components from swizzle: `{}.{}`", literal.lit_tkn, new_swizzle)),
                     })
                 }
 
@@ -555,7 +568,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
                         return Err(ParseErr {
                             ty: ParseErrType::SwizzleComponentOutOfBounds(illegal_component, literal.lit.ty()),
                             ctx: a.child.tkn,
-                            hint: Some(format!("remove `{}` from swizzle: `{}.{}`", illegal_component, literal.lit_tkn.get_parts().2, corrected)),
+                            hint: Some(format!("remove `{}` from swizzle: `{}.{}`", illegal_component, literal.lit_tkn, corrected)),
                         });
                     }
                 };
@@ -569,7 +582,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
                 return Err(ParseErr {
                     ty: ParseErrType::AccessNotAllowed(literal.lit.ty()),
                     ctx: TokCtx::merge(a.dot_tkn, a.child.tkn),
-                    hint: Some(format!("try removing the access expression: `{}`", literal.lit_tkn.get_parts().2)),
+                    hint: Some(format!("try removing the access expression: `{}`", literal.lit_tkn)),
                 })
             }
         }
@@ -633,13 +646,13 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
                     return Err(ParseErr {
                         ty: ParseErrType::NegativeArraySize(i),
                         ctx: index_expr.lit_tkn,
-                        hint: Some(format!("try making the array index positive: `{}[{}]`", literal.lit_tkn.get_parts().2, -i)),
+                        hint: Some(format!("try making the array index positive: `{}[{}]`", literal.lit_tkn, -i)),
                     })
                 }
                 Literal::FloatLit(_) | Literal::DoubleLit(_) => {
                     return Err(ParseErr {
                         ty: ParseErrType::IllegalArrayDim(index_expr.lit.ty()),
-                        hint: Some(format!("try casting the size to a uint: `{}[{} as uint]`", literal.lit_tkn.get_parts().2, index_expr.lit_tkn.get_parts().2)),
+                        hint: Some(format!("try casting the size to a uint: `{}[{} as uint]`", literal.lit_tkn, index_expr.lit_tkn)),
                         ctx: index_expr.lit_tkn,
                     })
                 }
@@ -647,7 +660,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
                     return Err(ParseErr {
                         ty: ParseErrType::IllegalArrayDim(l.ty()),
                         ctx: index_expr.lit_tkn,
-                        hint: Some(format!("try replacing with a whole positive number: `{}[10]`", literal.lit_tkn.get_parts().2)),
+                        hint: Some(format!("try replacing with a whole positive number: `{}[10]`", literal.lit_tkn)),
                     })
                 }
             };
@@ -892,7 +905,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
 
                 if !existing_fields.insert(arg.name.val.clone()) {
                     return Err(ParseErr {
-                        hint: Some(format!("remove `{}: {}`", arg.name.val, value.lit_tkn.get_parts().2)),
+                        hint: Some(format!("remove `{}: {}`", arg.name.val, value.lit_tkn)),
                         ty: ParseErrType::DuplicateField(c.name.val, arg.name.val),
                         ctx: TokCtx::merge(arg.name.tkn, value.lit_tkn),
                     })
@@ -908,7 +921,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
                     }
                 } else {
                     return Err(ParseErr {
-                        hint: Some(format!("remove `{}: {}`", arg.name.val, value.lit_tkn.get_parts().2)),
+                        hint: Some(format!("remove `{}: {}`", arg.name.val, value.lit_tkn)),
                         ty: ParseErrType::NoSuchField(c.name.val, arg.name.val),
                         ctx: TokCtx::merge(arg.name.tkn, value.lit_tkn),
                     })
@@ -995,7 +1008,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
             Err(ParseErr {
                 ty: ParseErrType::ModificationInConst,
                 ctx: a.eq_tkn,
-                hint: None,
+                hint: Some("Remove assignment from inside const expression".to_string()),
             })
         }
         Expr::Nonuniform(n) => {
@@ -1021,8 +1034,285 @@ fn extract_const(value: Expr, token: TokCtx) -> parser::Result<LitExpr> {
         })
     }
 }
-fn apply_bin_op(lhs: LitExpr, op: Operator, op_tok: TokCtx, rhs: LitExpr) -> parser::Result<LitExpr> {
-    todo!()
+
+fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser::Result<LitExpr> {
+    macro_rules! single_type_binop {
+        (
+            $op:literal,
+            ($($t1:ident),*),
+            ($($t2:ident),*),
+            ($($t3:ident),*),
+            ($name1:ident, $name2:ident) => $expr:expr
+        ) => {
+            match (lhs.lit, rhs.lit) {
+                $(
+                    (Literal::$t1($name1), Literal::$t1($name2)) => Ok(Literal::$t1($expr)),
+                )*
+                $(
+                    (Literal::$t2(a), Literal::$t2(b)) => Ok(Literal::$t2(__inner_map(a, b, |$name1, $name2| $expr))),
+                )*
+                $(
+                    (Literal::$t3(a), Literal::$t3(b)) => Ok(Literal::$t3(__inner_map(a, b, |a, b| __inner_map(a, b, |$name1, $name2| $expr)))),
+                )*
+                (a, b) => {
+                    Err(ParseErr {
+                        ty: ParseErrType::InvalidBinaryOperationForTypes(a.ty(), b.ty(), op),
+                        hint: Some(format!("Try removing the {} operator: `{}`", lhs.lit_tkn, $op)),
+                        ctx,
+                    })
+                }
+            }
+        };
+    }
+
+    // TODO: refactor lmao
+    macro_rules! single_type_binop_to_bool {
+        (
+            $op:literal,
+            ($($t1:ident),*),
+            ($($t2:ident),*),
+            ($($t3:ident),*),
+            ($name1:ident, $name2:ident) => $expr:expr,
+            $(($(
+               $ty1:ident($($tt1:tt)*), $ty2:ident($($tt2:tt)*) => $code1:block
+            )*))?
+            $({$(
+                $ty:ident { $($tt3:tt)* } { $($tt4:tt)* } => $code:block
+            )*})?
+            $mergeop:ident
+        ) => {
+            match (lhs.lit, rhs.lit) {
+                $(
+                    (Literal::$t1($name1), Literal::$t1($name2)) => Ok(Literal::BoolLit($expr)),
+                )*
+                $(
+                    (Literal::$t2(a), Literal::$t2(b)) => Ok(Literal::BoolLit(__inner_map(a, b, |$name1, $name2| $expr).iter().$mergeop(identity_copy))),
+                )*
+                $(
+                    (Literal::$t3(a), Literal::$t3(b)) => Ok(Literal::BoolLit(__inner_map(a, b, |a, b| __inner_map(a, b, |$name1, $name2| $expr).iter().$mergeop(identity_copy)).iter().$mergeop(identity_copy))),
+                )*
+                $($(
+                    (Literal::$ty1($($tt1)*), Literal::$ty2($($tt2)*)) => Ok(Literal::BoolLit($code1)),
+                )*)?
+                $($(
+                    (Literal::$ty { $($tt3)* }, Literal::$ty { $($tt4)* }) => Ok(Literal::BoolLit($code)),
+                )*)?
+                (a, b) => {
+                    Err(ParseErr {
+                        ty: ParseErrType::InvalidBinaryOperationForTypes(a.ty(), b.ty(), op),
+                        hint: Some(format!("Try removing the {} operator: `{}`", lhs.lit_tkn, $op)),
+                        ctx,
+                    })
+                }
+            }
+        };
+    }
+
+    // TODO: fix this shit its a piece of garbage why dont macros let me do recursive looping i want my O(n^2) macro :(
+    macro_rules! shift_type_pattern_binop {
+        (
+            $op:literal,
+            ($(($t1a:ident, $t1b:ident)),*),
+            ($(($t2a:ident, $t2b:ident)),*),
+            ($(($t3a:ident, $t3b:ident)),*),
+            ($a:ident, $b:ident) => $e:expr
+        ) => {
+             match (lhs.lit, rhs.lit) {
+                 $(
+                    (Literal::$t1a($a), Literal::$t1b($b)) => Ok(Literal::$t1a($e)),
+                 )*
+
+                 $(
+                    (Literal::$t2a(a), Literal::$t2b($b)) => Ok(Literal::$t2a(a.map(|$a| $e)),
+                 )*
+
+                 $(
+                    (Literal::$t3a(a), Literal::$t3b(b)) => Ok(Literal::$t3a(__inner_map(a, b, |$a, $b| $e))),
+                 )*
+
+                 (a, b) => {
+                    Err(ParseErr {
+                        ty: ParseErrType::InvalidBinaryOperationForTypes(a.ty(), a.ty(), op),
+                        hint: Some(format!("Try removing the {} operator: `{}`", lhs.lit_tkn, $op)),
+                        ctx,
+                    })
+                 }
+             }
+        };
+    }
+
+    match op {
+        Operator::And => {
+            let lit = single_type_binop!("&&", (BoolLit), (BVec2, BVec3, BVec4), (), (a, b) => a && b)?;
+            Ok(LitExpr {
+                ty: Some(lit.ty()),
+                lit,
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+            })
+        },
+        Operator::Or => {
+            let lit = single_type_binop!("||", (BoolLit), (BVec2, BVec3, BVec4), (), (a, b) => a && b)?;
+            Ok(LitExpr {
+                ty: Some(lit.ty()),
+                lit,
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+            })
+        }
+
+        Operator::BitOr => {
+            let lit = single_type_binop!("|", (IntLit, UIntLit), (IVec2, UVec2, IVec3, UVec3, IVec4, UVec4), (), (a, b) => a | b)?;
+            Ok(LitExpr {
+                ty: Some(lit.ty()),
+                lit,
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+            })
+        }
+        Operator::BitAnd => {
+            let lit = single_type_binop!("&", (IntLit, UIntLit), (IVec2, UVec2, IVec3, UVec3, IVec4, UVec4), (), (a, b) => a & b)?;
+            Ok(LitExpr {
+                ty: Some(lit.ty()),
+                lit,
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+            })
+        }
+        Operator::BitXor => {
+            let lit = single_type_binop!("^", (IntLit, UIntLit), (IVec2, UVec2, IVec3, UVec3, IVec4, UVec4), (), (a, b) => a ^ b)?;
+            Ok(LitExpr {
+                ty: Some(lit.ty()),
+                lit,
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+            })
+        }
+
+        // Operator::Plus => {}
+        // Operator::Minus => {}
+        // Operator::Mul => {}
+        // Operator::Div => if (rhx == Items.Diamond) reutnr Items.UnstableIngot
+        // Operator::Modulo => {}
+
+        Operator::Greater => {
+            let lit = single_type_binop_to_bool!(
+                ">",
+                (IntLit, UIntLit, FloatLit, DoubleLit),
+                (),
+                (),
+                (a, b) => a > b,
+                // TODO: inject stuff here to allow comparing float to int (we are not like rust)
+                all
+            )?;
+            Ok(LitExpr {
+                ty: Some(lit.ty()),
+                lit,
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+            })
+        }
+        Operator::GreaterEq => {
+            let lit = single_type_binop_to_bool!(
+                ">=",
+                (IntLit, UIntLit, FloatLit, DoubleLit),
+                (),
+                (),
+                (a, b) => a >= b,
+                // TODO: inject stuff here to allow comparing float to int (we are not like rust)
+                all
+            )?;
+            Ok(LitExpr {
+                ty: Some(lit.ty()),
+                lit,
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+            })
+        }
+        Operator::Less => {
+            let lit = single_type_binop_to_bool!(
+                "<",
+                (IntLit, UIntLit, FloatLit, DoubleLit),
+                (),
+                (),
+                (a, b) => a < b,
+                // TODO: inject stuff here to allow comparing float to int (we are not like rust)
+                all
+            )?;
+            Ok(LitExpr {
+                ty: Some(lit.ty()),
+                lit,
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+            })
+        }
+        Operator::LessEq => {
+            let lit = single_type_binop_to_bool!(
+                "<=",
+                (IntLit, UIntLit, FloatLit, DoubleLit),
+                (),
+                (),
+                (a, b) => a <= b,
+                // TODO: inject stuff here to allow comparing float to int (we are not like rust)
+                all
+            )?;
+            Ok(LitExpr {
+                ty: Some(lit.ty()),
+                lit,
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+            })
+        }
+
+        Operator::EqEq => {
+            let lit = Literal::BoolLit(lhs.lit == rhs.lit);
+            Ok(LitExpr {
+                ty: Some(lit.ty()),
+                lit,
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+            })
+        }
+        Operator::Neq => {
+            let lit = Literal::BoolLit(lhs.lit != rhs.lit);
+            Ok(LitExpr {
+                ty: Some(lit.ty()),
+                lit,
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+            })
+        }
+
+        // (int uint) (ivec2 uvec2) (ivec3 uvec3) ->
+        Operator::Lsh => {
+            let lit = shift_type_pattern_binop!(
+                "<<",
+                ((IntLit, IntLit)),
+                ((IVec2, IntLit)),
+                ((IVec2, IVec2)),
+                (a, b) => a << b
+            )?;
+            Ok(LitExpr {
+                ty: Some(lit.ty()),
+                lit,
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+            })
+        }
+
+        // 6 lists in order:
+        // 1) unsigned single, single
+        // 2) singed single, single
+        // 3) unsigned multi, single
+        // 4) signed multi, single
+        // 5) unsigned multi, multi
+        // 6) signed multi, multi
+
+        // Operator::Rsh => {}
+        // Operator::LogicalRsh => {}
+
+        // Operator::Merge => {}
+
+        Operator::Assign => {
+            let (_, hist, data, _) = rhs.lit_tkn.get_parts();
+            let future = rhs.lit_tkn.get_future_line();
+            Err(ParseErr {
+                ty: ParseErrType::ModificationInConst,
+                ctx,
+                hint: Some(format!("Remove assignment from const expression: `{hist}{data}{future}`")),
+            })
+        }
+
+        op => unreachable!("parser generated binop for {}", op),
+    }
 }
 
 
@@ -1085,26 +1375,13 @@ fn apply_un_op(lhs: LitExpr, op: Operator, ctx: TokCtx) -> parser::Result<LitExp
             })
         }
         Operator::Not => {
-            match lhs.lit {
-                Literal::BoolLit(b) => {
-                    let l = Literal::BoolLit(!b);
-                    Ok(LitExpr {
-                        ty: Some(l.ty()),
-                        lit: l,
-                        lit_tkn: TokCtx::merge(ctx, lhs.lit_tkn),
-                    })
-                }
-                l => {
-                    let (_, mut hist, data, _) = lhs.lit_tkn.get_parts();
-                    let future = lhs.lit_tkn.get_future_line();
-                    hist.pop();
-                    Err(ParseErr {
-                        ty: ParseErrType::IllegalUnaryType(l.ty(), "boolean not"),
-                        ctx: lhs.lit_tkn,
-                        hint: Some(format!("Try removing the ! operator: `{hist}{data}{future}`")),
-                    })
-                }
-            }
+            let lit = unary_op!(("not", "!"), (BoolLit), (BVec2, BVec3, BVec4), (), i => !i)?;
+
+            Ok(LitExpr {
+                ty: Some(lit.ty()),
+                lit,
+                lit_tkn: TokCtx::merge(ctx, lhs.lit_tkn),
+            })
         }
         op => unreachable!("parser generated unary expr with illegal operator '{}'", op)
     }

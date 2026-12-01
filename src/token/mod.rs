@@ -341,6 +341,12 @@ impl Debug for TokCtx {
     }
 }
 
+impl Display for TokCtx {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result<(), std::fmt::Error> { 
+        f.write_str(&self.get_parts().2)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Token {
     pub ty: TokenType,
@@ -490,13 +496,12 @@ impl Operator {
         ctx: &TokCtx,
     ) -> parser::Result<u8> {
         match self {
-            Operator::Not | Operator::PlusPlus | Operator::MinusMinus => Ok(8),
             Operator::Mul | Operator::Div | Operator::Modulo => Ok(7),
             Operator::Plus | Operator::Minus => Ok(6),
             Operator::Lsh | Operator::LogicalRsh | Operator::Rsh => Ok(5),
             Operator::Less | Operator::Greater | Operator::LessEq | Operator::GreaterEq => Ok(4),
             Operator::EqEq | Operator::Neq => Ok(3),
-            Operator::BitAnd | Operator::BitOr | Operator::BitXor | Operator::BitNegate => Ok(2),
+            Operator::BitAnd | Operator::BitOr | Operator::BitXor => Ok(2),
             Operator::And | Operator::Or => Ok(1),
             Operator::Merge => Ok(0),
             op => Err(ParseErr {

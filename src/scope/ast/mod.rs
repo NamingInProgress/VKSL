@@ -96,17 +96,62 @@ pub enum Literal {
 
 impl PartialEq for Literal {
     fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Literal::BoolLit(a), Literal::BoolLit(b)) => a == b,
-            (Literal::IntLit(a), Literal::IntLit(b)) => a == b,
-            (Literal::UIntLit(a), Literal::UIntLit(b)) => a == b,
-            (Literal::FloatLit(a), Literal::FloatLit(b)) => a == b,
-            (Literal::DoubleLit(a), Literal::DoubleLit(b)) => a == b,
-            (Literal::ArrayLit { items, len, .. }, Literal::ArrayLit { items: items2, len: len2, .. }) => len == len2 && items == items2,
-            (Literal::TupleLit { items, .. }, Literal::TupleLit { items: items2, .. }) => items == items2,
-            (Literal::StructLit { ty, items }, Literal::StructLit { ty: ty2, items: items2 }) => ty == ty2 && items == items2,
-            _ => false,
+        macro_rules! lit_eq {
+            (
+                $($ty:ident),*
+            ) => {
+                match (self, other) {
+                    $(
+                        (Literal::$ty(a), Literal::$ty(b)) => a == b,
+                    )*,
+                    (Literal::ArrayLit { items, len, .. }, Literal::ArrayLit { items: items2, len: len2, .. }) => len == len2 && items == items2,
+                    (Literal::TupleLit { items, .. }, Literal::TupleLit { items: items2, .. }) => items == items2,
+                    (Literal::StructLit { ty, items }, Literal::StructLit { ty: ty2, items: items2 }) => ty == ty2 && items == items2,
+                    _ => false,
+                }
+            };
         }
+
+        lit_eq!(
+            BoolLit,
+            IntLit,
+            UIntLit,
+            FloatLit,
+            DoubleLit,
+            Vec2,
+            Vec3,
+            Vec4,
+            IVec2,
+            IVec3,
+            IVec4,
+            BVec2,
+            BVec3,
+            BVec4,
+            DVec2,
+            DVec3,
+            DVec4,
+            UVec2,
+            UVec3,
+            UVec4,
+            Mat2,
+            Mat3,
+            Mat4,
+            Mat2x3,
+            Mat2x4,
+            Mat3x2,
+            Mat3x4,
+            Mat4x2,
+            Mat4x3,
+            DMat2,
+            DMat3,
+            DMat4,
+            DMat2x3,
+            DMat2x4,
+            DMat3x2,
+            DMat3x4,
+            DMat4x2,
+            DMat4x3
+        )
     }
 }
 
