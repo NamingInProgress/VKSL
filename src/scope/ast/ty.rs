@@ -1,20 +1,80 @@
 use std::cell::RefCell;
+use std::fmt::{Display, Formatter};
 use std::rc::Rc;
-use crate::parser::ast::{MethodDeclStmt, StructField};
 use crate::parser::ast::ty::PrimitiveType;
 use crate::scope::ast::expr::Expr;
-use crate::scope::SymbolId;
+use crate::scope::ast::stmt::MethodDeclStmt;
+use crate::scope::{SharedScope, SymbolId};
 use crate::token::TokCtx;
 
 pub type SharedType = Rc<RefCell<Type>>;
 
+pub enum CastTarget {
+    F32,
+    F64,
+    Int,
+    Uint,
+    Bool,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Type {
+    // ONLY used for 0 length array at initialization
+    Unknown,
     Primitive(PrimitiveRef),
     ArrayOf(ArrayType),
     StructRef(StructRef),
     StructDef(StructDef),
     Tuple(TupleDef),
+}
+
+impl From<PrimitiveType> for Type {
+    fn from(value: PrimitiveType) -> Self {
+        Type::Primitive(PrimitiveRef {
+            ty: value,
+            tkn: TokCtx::empty(),
+        })
+    }
+}
+
+impl Type {
+    pub fn as_raw(&self) -> String {
+        match self {
+            Type::Unknown => "()".to_string(),
+            Type::Primitive(ty) => ty.to_string(),
+            Type::StructRef(ty) => ty.to_string(),
+            Type::ArrayOf(ty) => ty.as_raw(),
+            Type::Tuple(ty) => ty.as_raw(),
+            Type::StructDef(st) => st.to_string(),
+        }
+    }
+
+    pub fn as_cast(&self) -> Option<CastTarget> {
+        let Type::Primitive(ty) = self else { return None; };
+        match ty.ty {
+            PrimitiveType::F32 => Some(CastTarget::F32),
+            PrimitiveType::F64 => Some(CastTarget::F64),
+            PrimitiveType::Int => Some(CastTarget::Int),
+            PrimitiveType::Uint => Some(CastTarget::Uint),
+            PrimitiveType::Bool => Some(CastTarget::Bool),
+            _ => None
+        }
+    }
+}
+
+impl Display for Type {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        let data = match self {
+            Type::Unknown => "()".to_string(),
+            Type::Primitive(ty) => ty.to_string(),
+            Type::StructRef(ty) => ty.to_string(),
+            Type::ArrayOf(ty) => ty.to_string(),
+            Type::Tuple(ty) => ty.to_string(),
+            Type::StructDef(st) => st.to_string(),
+        };
+
+        f.write_str(&data)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -31,19 +91,35 @@ impl PartialEq for PrimitiveRef {
 
 impl Eq for PrimitiveRef {}
 
+impl Display for PrimitiveRef {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        Display::fmt(&self.ty, f)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ArrayType {
     pub component: Box<Type>,
     pub brack1_tkn: TokCtx,
     pub dimension: Option<Box<Expr>>,
     pub evaluated: Option<u32>,
+    pub evaluated_tok: Option<TokCtx>,
     pub brack2_tkn: TokCtx,
+    pub default_size: Option<u32>,
+    pub default_size_tkn: Option<TokCtx>,
+    pub default_kw_tkn: Option<TokCtx>,
 }
 
 impl PartialEq for ArrayType {
     fn eq(&self, other: &Self) -> bool {
         if let Some(this_size) = self.evaluated && let Some(other_size) = other.evaluated {
-            this_size == other_size && self.component == other.component
+            if this_size == other_size {
+                if this_size == 0 {
+                    &*self.component == &Type::Unknown || &*other.component == &Type::Unknown || self.component == other.component
+                } else {
+                    self.component == other.component
+                }
+            } else { false }
         } else {
             panic!("Hello bear, you must not use type comparisons before constants are evaluated!")
         }
@@ -52,10 +128,46 @@ impl PartialEq for ArrayType {
 
 impl Eq for ArrayType {}
 
+impl Display for ArrayType {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        let mut data = self.component.to_string();
+        data.push('[');
+        if let Some(evaluated) = self.evaluated {
+            data.push_str(&*evaluated.to_string());
+        } else if let Some(dim) = &self.dimension {
+            data.push_str(&format!("{dim:?}"));
+        } else if let Some(dim) = &self.default_size {
+            data.push_str(&format!("default {}", *dim));
+        }
+        data.push(']');
+        f.write_str(&data)
+    }
+}
+
+impl ArrayType {
+    pub(crate) fn as_raw(&self) -> String {
+        let mut data = self.component.to_string();
+        data.push('[');
+        if let Some(evaluated) = &self.evaluated_tok {
+            data.push_str(&evaluated.get_parts().2);
+        } else if let Some(evaluated) = self.evaluated {
+            data.push_str(&*evaluated.to_string());
+        } else if let Some(dim) = &self.dimension {
+            data.push_str(&format!("{dim:?}"));
+        } else if let Some(dim) = &self.default_size {
+            data.push_str(&format!("default {}", *dim));
+        }
+        data.push(']');
+        data
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct StructRef {
     pub sym: SymbolId,
-    pub name_tkn: TokCtx
+    pub name_tkn: TokCtx,
+
+    pub debug_name: String,
 }
 
 impl PartialEq for StructRef {
@@ -66,13 +178,23 @@ impl PartialEq for StructRef {
 
 impl Eq for StructRef {}
 
+impl Display for StructRef {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.debug_name)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct StructDef {
     pub sym: SymbolId,
+    pub scope: SharedScope,
+    pub methods: Vec<MethodDeclStmt>,
     pub struct_tkn: TokCtx,
     pub name_tkn: TokCtx,
     pub brace1_tkn: TokCtx,
     pub brace2_tkn: TokCtx,
+
+    pub debug_name: String,
 }
 
 impl PartialEq for StructDef {
@@ -82,6 +204,13 @@ impl PartialEq for StructDef {
 }
 
 impl Eq for StructDef {}
+
+impl Display for StructDef {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.debug_name)?;
+        f.write_str(" { .. }")
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct TupleDef {
@@ -104,3 +233,30 @@ impl PartialEq for TupleDef {
 }
 
 impl Eq for TupleDef {}
+
+impl Display for TupleDef {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.write_str("(")?;
+        for (ty, tok) in &self.types {
+            Display::fmt(ty, f)?;
+            if tok.is_some() {
+                f.write_str(", ")?;
+            }
+        }
+        f.write_str(")")
+    }
+}
+
+impl TupleDef {
+    pub(crate) fn as_raw(&self) -> String {
+        let mut data = "(".to_string();
+        for (ty, tok) in &self.types {
+            data.push_str(&ty.as_raw());
+            if tok.is_some() {
+                data.push_str(", ");
+            }
+        }
+        data.push(')');
+        data
+    }
+}

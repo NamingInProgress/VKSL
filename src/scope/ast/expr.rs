@@ -1,9 +1,10 @@
 use enum_dispatch::enum_dispatch;
 use crate::scope::ast::ty::Type;
-use crate::scope::ast::Ident;
+use crate::scope::ast::{Ident, Literal};
 use crate::scope::ast::stmt::Stmt;
+use crate::scope::builtins::BuiltinFn;
 use crate::scope::SharedScope;
-use crate::token::{Literal, Operator, TokCtx};
+use crate::token::{Operator, TokCtx};
 
 #[enum_dispatch(Exprs2)]
 #[allow(unused)]
@@ -15,6 +16,7 @@ pub enum Expr {
     Unary(UnaryExpr),
     Binary(BinExpr),
     FnCall(FnCallExpr),
+    BuiltinFnCall(BuiltinFnCallExpr),
     Access(AccessExpr),
     Variable(VarExpr),
     Literal(LitExpr),
@@ -55,6 +57,16 @@ pub struct BinExpr {
 #[derive(Clone, Debug)]
 pub struct FnCallExpr {
     pub ident: Ident,
+    pub open_tkn: TokCtx,
+    pub args: Vec<(Expr, Option<TokCtx>)>,
+    pub close_tkn: TokCtx,
+    pub ty: Option<Type>
+}
+
+#[derive(Clone, Debug)]
+pub struct BuiltinFnCallExpr {
+    pub function: BuiltinFn,
+    pub name_tkn: TokCtx,
     pub open_tkn: TokCtx,
     pub args: Vec<(Expr, Option<TokCtx>)>,
     pub close_tkn: TokCtx,
@@ -161,7 +173,8 @@ pub struct NonuniformExpr {
 pub struct TupleAccessExpr {
     pub tuple: Box<Expr>,
     pub component: u32,
-    pub ty: Option<Type>
+    pub ty: Option<Type>,
+    pub component_tkn: TokCtx,
 }
 
 #[derive(Clone, Debug)]

@@ -1,3 +1,63 @@
-const a: int = 5;
+// this is legit just a fucking stress test of the compiler
+#include <test2.vksl>
+#include "test.vksl"
 
-let b = a;
+const PI': f32 = log2(PI);
+const FOUR_PIS: vec4 = vec4(TWO_PIS);
+
+const """: int = 10;
+const this_is"""stupid'#@\: int = """;
+
+const 😱🚨❗:int = 10;
+const 💀:int = 😱🚨❗;
+
+const a': int = 10;
+
+const a: int[b[c.0]] = [1, 2, 3, 4, 5, 6];
+const b: int[4.0 as uint] = [6, 2, 1, 0];
+
+const c: (int, f32) = (0, 2.0);
+
+const SIZES: (bool, int, bool, f32) = (false, 2, true, 1.0);
+struct A {
+    a: int;
+    b: f32;
+    ce: (int, f64)[SIZES.0 ? b[2] : SIZES.1];
+    d: B;
+}
+
+struct B {}
+
+const e: A = A {
+    a: b[3],
+    b: 2 as f32,
+    ce: [(1, 2.0f64), (2, 3.0f64)],
+    d: f
+};
+
+const g: int[e.ce[0].1 as int] = [1, 2];
+
+const f: B = B {};
+
+const h: mat4 = mat4(vec4(e.b), vec4(1.0, 2.0, 3.0, 4.0), vec4(vec2(1.0, 2.0), vec2(3.0)), vec4(vec3(1.0), 2.0));
+
+const i: mat4x2 = h.zx;
+
+const j: mat4 = -i.xyyx;
+
+const k: vec4 = sin(vec4(1.0, 2.0, 3.0, 4.0));
+
+const l: vec2 = pow(vec2(2.0, 2.0), vec2(2.0, 0.5));
+
+const m: vec2 = atan2(l, 2.0);
+
+const n: bool = !!!true;
+
+const o: ivec2 = ~ivec2(1, 2);
+
+const test: Test = Test { a: 1, b: [1] };
+struct Test {
+    a: int;
+    b: int[1];
+}
+

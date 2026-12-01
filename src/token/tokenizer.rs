@@ -11,8 +11,8 @@ use std::vec::IntoIter;
 
 pub type Result = core::result::Result<Token, TokenErr>;
 
-pub const HIST_CAP: usize = 60;
-pub const FUTURE_CAP: usize = 20;
+pub const HIST_CAP: usize = 100;
+pub const FUTURE_CAP: usize = 50;
 
 #[derive(Clone, PartialEq)]
 pub enum TokenErr {
@@ -40,9 +40,11 @@ pub struct Tokenizer<I: Iterator<Item = char>> {
     pub file: Option<PathBuf>,
     pub line: u32,
     pub pos: u32,
+    pub global_pos: u32,
     buffer: VecDeque<Token>,
     pub history: SlidingString,
     pub start_pos: u32,
+    pub global_start_pos: u32,
 }
 
 impl Tokenizer<IntoIter<char>> {
@@ -59,9 +61,11 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
             file,
             line: 1,
             pos: 0,
+            global_pos: 0,
             buffer: VecDeque::new(),
             history: SlidingString::new(HIST_CAP),
             start_pos: 0,
+            global_start_pos: 0,
         }
     }
 
@@ -104,7 +108,9 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
 
         let mut c = self.inc()?;
         let start_pos = self.pos;
+        let global_start_pos = self.global_pos;
         self.start_pos = start_pos;
+        self.global_start_pos = global_start_pos;
 
         loop {
             let token_type = match c {
@@ -297,11 +303,16 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
                                 ty: raw,
                                 ctx: TokCtx {
                                     line: self.line,
-                                    start_pos,
-                                    end_pos: self.pos,
+                                    line_pos: start_pos,
+                                    start_pos: global_start_pos,
+                                    end_pos: self.global_pos,
                                     file: self.file.clone(),
                                     history: self.history.clone(),
                                     future,
+                                    merged_pre_hist: None,
+                                    merged_hist: None,
+                                    merged_start: None,
+                                    merged_end: None,
                                 },
                             }));
                         }
@@ -411,18 +422,23 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
                 let c = self.src.peek_nth(i);
                 if let Some(c) = c {
                     future.push(*c);
-                }
+                } else { break; }
             }
 
             return Some(Ok(Token {
                 ty: token_type,
                 ctx: TokCtx {
                     line: self.line,
-                    start_pos,
-                    end_pos: self.pos,
+                    line_pos: start_pos,
+                    start_pos: global_start_pos,
+                    end_pos: self.global_pos,
                     file: self.file.clone(),
                     history: self.history.clone(),
                     future,
+                    merged_pre_hist: None,
+                    merged_hist: None,
+                    merged_start: None,
+                    merged_end: None,
                 },
             }));
         }
@@ -443,12 +459,95 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
 
         TokCtx {
             line: self.line,
-            start_pos: self.start_pos,
-            end_pos: self.pos,
+            line_pos: self.start_pos,
+            start_pos: self.global_start_pos,
+            end_pos: self.global_pos,
             file: self.file.clone(),
             history: self.history.clone(),
             future,
+            merged_pre_hist: None,
+            merged_hist: None,
+            merged_start: None,
+            merged_end: None,
         }
+    }
+
+    pub fn next_raw(&mut self) -> std::result::Result<(char, TokCtx), TokenErr> {
+        let c = self.inc().ok_or(TokenErr::EOF)?;
+        let start_pos = self.pos;
+        let global_start_pos = self.global_pos;
+        self.start_pos = start_pos;
+        self.global_start_pos = global_start_pos;
+
+
+        let mut future = String::with_capacity(FUTURE_CAP);
+        for i in 0..FUTURE_CAP {
+            let c = self.src.peek_nth(i);
+            if let Some(c) = c {
+                future.push(*c);
+            } else { break; }
+        }
+
+        let ctx = TokCtx {
+            line: self.line,
+            line_pos: start_pos,
+            start_pos: global_start_pos,
+            end_pos: self.global_pos,
+            file: self.file.clone(),
+            history: self.history.clone(),
+            future,
+            merged_pre_hist: None,
+            merged_hist: None,
+            merged_start: None,
+            merged_end: None,
+        };
+
+        Ok((c, ctx))
+    }
+
+    pub fn next_import(&mut self, end: char) -> std::result::Result<(String, TokCtx), TokenErr> {
+        let c = self.inc().ok_or(TokenErr::EOF)?;
+        let start_pos = self.pos;
+        let global_start_pos = self.global_pos;
+        self.start_pos = start_pos;
+        self.global_start_pos = global_start_pos;
+
+        let mut buf = c.to_string();
+
+        loop {
+           match self.peek() {
+               None => return Err(TokenErr::EOF),
+               Some(c) if c == end => break,
+               Some(c) => {
+                   buf.push(c);
+                   self.inc().ok_or(TokenErr::EOF)?;
+               }
+           }
+        }
+
+        let mut future = String::with_capacity(FUTURE_CAP);
+        for i in 0..FUTURE_CAP {
+            let c = self.src.peek_nth(i);
+            if let Some(c) = c {
+                future.push(*c);
+            } else { break; }
+        }
+
+        let ctx = TokCtx {
+            line: self.line,
+            line_pos: start_pos,
+            start_pos: global_start_pos,
+            end_pos: self.global_pos,
+            file: self.file.clone(),
+            history: self.history.clone(),
+            future,
+            merged_pre_hist: None,
+            merged_hist: None,
+            merged_start: None,
+            merged_end: None,
+        };
+
+        Ok((buf, ctx))
     }
 
     fn is_lit_part(n: char, is_num: bool, is_hex: bool) -> bool {
@@ -460,12 +559,15 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
                     n.is_numeric()
                 }
         } else {
-            matches!(n, '_' | '$' | 'e') || n.is_alphanumeric()
+            // pray this works, but it should be pretty solid
+            !(n.is_whitespace() || matches!(n, '(' | ')' | '{' | '}' | '[' | ']' | ',' | ';' | ':' | '?' | '.' | '+' | '-' | '*' | '/' | '%' | '<' | '>' | '!' | '=' | '|' | '&' | '^' | '~'))
+            // matches!(n, '_' | '$' | 'e' | '\'') || n.is_alphanumeric()
         }
     }
 
     fn inc(&mut self) -> Option<char> {
         self.pos += 1;
+        self.global_pos += 1;
         let n = self.src.next()?;
         if n == '\n' {
             self.line += 1;

@@ -89,6 +89,9 @@ pub struct ArrayType {
     pub brack1_tkn: TokCtx,
     pub dimension: Option<Box<Expr>>,
     pub brack2_tkn: TokCtx,
+    pub default_size: Option<u32>,
+    pub default_size_tkn: Option<TokCtx>,
+    pub default_kw_tkn: Option<TokCtx>,
 }
 
 impl Display for ArrayType {
@@ -97,6 +100,8 @@ impl Display for ArrayType {
         data.push('[');
         if let Some(dim) = &self.dimension {
             data.push_str(&format!("{dim:?}"));
+        } else if let Some(dim) = &self.default_size {
+            data.push_str(&format!("default {}", *dim));
         }
         data.push(']');
         f.write_str(&data)

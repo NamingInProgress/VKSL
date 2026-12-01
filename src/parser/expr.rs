@@ -4,6 +4,7 @@ use crate::parser::ast::{AsExpr, ConstructExpr, FieldInit};
 use crate::parser::ast::ty::PrimitiveType;
 use crate::parser::err::ParseErrType;
 use crate::parser::Parser;
+use crate::parser::types::DefaultRuleset;
 use crate::token::{Keyword, Literal, Operator, Token, TokenType};
 
 impl<I: Iterator<Item = char>> Parser<I> {
@@ -83,7 +84,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
                     lit_tkn: next.ctx,
                 })
             }
-            TokenType::Operator(op) if matches!(op, Operator::Minus | Operator::Not) => {
+            TokenType::Operator(op) if matches!(op, Operator::Minus | Operator::Not | Operator::BitNegate) => {
                 let expr = self.parse_primary_expression()?;
                 Expr::Unary(UnaryExpr {
                     op,
@@ -175,7 +176,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
             TokenType::LBrace => {
                 let mut block = Vec::new();
                 while !matches!(self.unwrap_peek(), Ok(Token { ty: TokenType::RBrace, .. } )) {
-                    block.push(self.parse_stmt()?);
+                    block.push(self.parse_stmt(false)?);
                 }
                 let close_tkn = self.expect_next(Te!['}'])?.ctx;
                 Expr::Block(BlockExpr {
@@ -238,6 +239,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
             Ok(Token { ty: TokenType::Operator(Operator::Dot), ctx }) => {
                 self.skip();
                 if let Ok(Token { ty: TokenType::Literal(lit), ctx }) = self.unwrap_peek() {
+                    self.skip();
                     let component = match lit {
                         Literal::UIntLit(v) => v,
                         Literal::IntLit(i) if i >= 0 => i as u32,
@@ -248,6 +250,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
                     };
                     self.parse_secondary_expression(Expr::TupleAccess(TupleAccessExpr {
                         tuple: Box::new(primary),
+                        component_tkn: ctx,
                         component,
                     }))
                 } else {
@@ -291,7 +294,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
             }
             Ok(Token { ty: TokenType::Keyword(Keyword::As), ctx }) => {
                 self.skip();
-                let ty = self.parse_type()?;
+                let ty = self.parse_type(DefaultRuleset::default())?;
                 Ok(Expr::As(AsExpr {
                     expr: Box::new(primary),
                     as_tkn: ctx,

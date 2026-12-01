@@ -1,7 +1,7 @@
 use crate::parser;
-use crate::parser::ast::{ExprStmt, MethodDeclStmt, StructStmt};
+use crate::parser::ast::{MethodDeclStmt, StructStmt, VarDeclStmt};
 use crate::parser::err::{ParseErr, ParseErrType};
-use crate::scope::{ResolvedScope, SharedScope, COUNTER_ID};
+use crate::scope::{COUNTER_ID, ResolvedScope, SharedScope};
 use std::collections::hash_map::Entry;
 
 type PAst = parser::ast::Ast;
@@ -10,6 +10,8 @@ type PExpr = parser::ast::Expr;
 type PType = parser::ast::Type;
 
 type Result<T> = parser::Result<T>;
+
+// TODO: huge imporant todo GASP ALARM: this must be updated so that in the first phase we retain the tokens for each name, and errors should display source files
 
 fn handle_struct(stmt: &mut StructStmt, scope: &SharedScope) -> Result<()> {
     let struct_scope = ResolvedScope::with_parent(scope.clone());
@@ -56,6 +58,32 @@ fn handle_fn(stmt: &mut MethodDeclStmt, scope: &SharedScope) -> Result<()> {
             let hint = format!("consider removing one of the functions `{name}`");
             let e = ParseErr {
                 ty: ParseErrType::DuplicateFn(name),
+                ctx: stmt.name.tkn.clone(),
+                hint: Some(hint),
+            };
+            return Err(e);
+        }
+        Entry::Vacant(ve) => {
+            ve.insert(symbol_id);
+        }
+    }
+
+    Ok(())
+}
+
+fn handle_const(stmt: &mut VarDeclStmt, scope: &SharedScope) -> Result<()> {
+    let name = stmt.name.val.clone();
+    let mut guard = scope.borrow_mut();
+    let symbol_id = mvutils::utils::next_id(COUNTER_ID);
+
+    stmt.symbol_id = Some(symbol_id);
+
+    let entry = guard.by_name.entry(name.clone());
+    match entry {
+        Entry::Occupied(_) => {
+            let hint = format!("consider removing one of the variables `{name}`");
+            let e = ParseErr {
+                ty: ParseErrType::DuplicateVar(name),
                 ctx: stmt.name.tkn.clone(),
                 hint: Some(hint),
             };
@@ -119,8 +147,14 @@ fn handle_stmt(stmt: &mut PStmt, scope: &SharedScope) -> Result<()> {
             handle_stmt(&mut s.block, scope)?;
         }
         PStmt::VarDecl(s) => {
+            if s.cnst {
+                handle_const(s, scope)?;
+            }
             if let Some(ty) = &mut s.ty {
                 handle_type(ty, scope)?;
+            }
+            if let Some(expr) = s.init.as_mut() {
+                handle_expr(expr, scope)?;
             }
         }
         PStmt::Input(s) => {
@@ -164,10 +198,9 @@ fn handle_stmt(stmt: &mut PStmt, scope: &SharedScope) -> Result<()> {
         PStmt::Yield(y) => {
             handle_expr(&mut y.expr, scope)?;
         }
-        PStmt::Break(_) | PStmt::Continue(_) | PStmt::Extension(_) | PStmt::Semi(_) => {
+        PStmt::Break(_) | PStmt::Continue(_) | PStmt::Extension(_) | PStmt::Semi(_) | PStmt::Include(_) => {
             // we can ignore this!!!
         }
-        PStmt::Include(_) => todo!(),
     };
     Ok(())
 }
