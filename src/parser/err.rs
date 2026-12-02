@@ -89,9 +89,10 @@ pub enum ParseErrType {
     IllegalParamCount(BuiltinFn),
     IllegalParams(BuiltinFn),
     IllegalUnaryType(Type, &'static str),
-    CompilerVersionAlpha,
     IncludeNotFound(String),
-    InvalidBinaryOperationForTypes(Type, Type, Operator)
+    InvalidBinaryOperationForTypes(Type, Type, Operator),
+    NegativeBitShift,
+    CompilerVersionAlpha,
 }
 
 impl ParseErrType {
@@ -284,6 +285,9 @@ impl ParseErrType {
             ParseErrType::InvalidBinaryOperationForTypes(lhs, rhs, op) => {
                 format!("Binary operation `{op}` can not be applied to types `{lhs}` and `{rhs}`")
             }
+            ParseErrType::NegativeBitShift => {
+                "bit shifts cannot accept a negative number as the second parameter".to_string()
+            }
             ParseErrType::CompilerVersionAlpha => {
                 "sad as it may be, the compiler is still in alpha and we do not support everything we should yet".to_string()
             }
@@ -351,6 +355,7 @@ impl ParseErrType {
             ParseErrType::IllegalUnaryType(_, _) => "illegal type into unary operator".to_string(),
             ParseErrType::IncludeNotFound(_) => "invalid include".to_string(),
             ParseErrType::InvalidBinaryOperationForTypes(_, _, _) => "invalid binary operation for provided types".to_string(),
+            ParseErrType::NegativeBitShift => "illegal negative number".to_string(),
             ParseErrType::CompilerVersionAlpha => "be excited for the update!".to_string(),
         }
     }

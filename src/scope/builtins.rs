@@ -1,10 +1,8 @@
-use std::mem;
+use crate::scope::ast::Literal;
+use crate::scope::const_eval::{__inner_map2, __inner_map3};
 use itertools::Itertools;
 use mvutils::utils::TetrahedronOp;
 use mvutils_proc_macro::TryFromString;
-use crate::scope::ast::Literal;
-use crate::scope::ast::ty::Type;
-use crate::scope::const_eval::__inner_map;
 
 #[derive(Copy, Clone, Debug, PartialEq, TryFromString)]
 pub enum BuiltinFn {
@@ -859,6 +857,7 @@ pub enum BuiltinFnError {
 }
 
 impl BuiltinFn {
+    #[allow(unreachable_patterns)]
     pub fn apply(&self, params: Vec<Literal>) -> Result<Literal, BuiltinFnError> {
         macro_rules! constructor {
             {
@@ -1047,24 +1046,24 @@ impl BuiltinFn {
                         ),*,
                         $(
                         (Literal::$t2(a), Literal::$t2(b), Literal::$t2(c)) =>
-                            Ok(Literal::$t2(a.into_iter().zip(b.into_iter().zip(c.into_iter())).map(|($name1, $name2, $name3)| $expr).collect_array::<2>().unwrap()))
+                            Ok(Literal::$t2(__inner_map3(a, b, c, |$name1, $name2, $name3| $expr)))
                         ),*,
                         $(
                         (Literal::$t3(a), Literal::$t3(b), Literal::$t3(c)) =>
-                            Ok(Literal::$t3(a.into_iter().zip(b.into_iter().zip(c.into_iter())).map(|($name1, $name2, $name3)| $expr).collect_array::<3>().unwrap()))
+                            Ok(Literal::$t3(__inner_map3(a, b, c, |$name1, $name2, $name3| $expr)))
                         ),*,
                         $(
                         (Literal::$t4(a), Literal::$t4(b), Literal::$t4(c)) =>
-                            Ok(Literal::$t4(a.into_iter().zip(b.into_iter().zip(c.into_iter())).map(|($name1, $name2, $name3)| $expr).collect_array::<4>().unwrap()))
+                            Ok(Literal::$t4(__inner_map3(a, b, c, |$name1, $name2, $name3| $expr)))
                         ),*,
                         $(
-                        (Literal::$t2(a), Literal::$t1($name2), Literal::t1($name3)) => Ok(Literal::$t2(a.map(|$name1| $expr)))
+                        (Literal::$t2(a), Literal::$t1($name2), Literal::$t1($name3)) => Ok(Literal::$t2(a.map(|$name1| $expr)))
                         ),*,
                         $(
-                        (Literal::$t3(a), Literal::$t1($name2), Literal::t1($name3)) => Ok(Literal::$t3(a.map(|$name1| $expr)))
+                        (Literal::$t3(a), Literal::$t1($name2), Literal::$t1($name3)) => Ok(Literal::$t3(a.map(|$name1| $expr)))
                         ),*,
                         $(
-                        (Literal::$t4(a), Literal::$t1($name2), Literal::t1($name3)) => Ok(Literal::$t4(a.map(|$name1| $expr)))
+                        (Literal::$t4(a), Literal::$t1($name2), Literal::$t1($name3)) => Ok(Literal::$t4(a.map(|$name1| $expr)))
                         ),*,
                         _ => Err(BuiltinFnError::IllegalParams),
                     }
@@ -1078,17 +1077,19 @@ impl BuiltinFn {
                     return Err(BuiltinFnError::IllegalParamCount);
                 }
                 else
-                { match (params[0], params[1]) {
+                { match (params[0].clone(), params[1].clone()) {
                     $(
                         (Literal::$t1($name1), Literal::$t1($name2)) => Ok(Literal::$t1($expr)),
-                        (Literal::$t2(a), Literal::$t2(b)) => Ok(Literal::$t2(__inner_map(a, b, |$name1, $name2| $expr))),
-                        (Literal::$t3(a), Literal::$t3(b)) => Ok(Literal::$t3(__inner_map(a, b, |$name1, $name2| $expr))),
-                        (Literal::$t4(a), Literal::$t4(b)) => Ok(Literal::$t4(__inner_map(a, b, |$name1, $name2| $expr))),
+                        (Literal::$t2(a), Literal::$t2(b)) => Ok(Literal::$t2(__inner_map2(a, b, |$name1, $name2| $expr))),
+                        (Literal::$t3(a), Literal::$t3(b)) => Ok(Literal::$t3(__inner_map2(a, b, |$name1, $name2| $expr))),
+                        (Literal::$t4(a), Literal::$t4(b)) => Ok(Literal::$t4(__inner_map2(a, b, |$name1, $name2| $expr))),
 
                         (Literal::$t2(a), Literal::$t1($name2)) => Ok(Literal::$t2(a.map(|$name1| $expr))),
                         (Literal::$t3(a), Literal::$t1($name2)) => Ok(Literal::$t3(a.map(|$name1| $expr))),
                         (Literal::$t4(a), Literal::$t1($name2)) => Ok(Literal::$t4(a.map(|$name1| $expr))),
                     )*
+
+                    _ => Err(BuiltinFnError::IllegalParams),
                 }}
             };
         }
@@ -1247,8 +1248,6 @@ impl BuiltinFn {
 
             BuiltinFn::Pow => per_field_fn2_floatlike!((a, b) => a.powf(b)),
             BuiltinFn::Atan2 => per_field_fn2_floatlike!((a, b) => a.atan2(b)),
-
-            BuiltinFn::FloatBitsToInt => Err(BuiltinFnError::NotImplemented),
             
             BuiltinFn::Abs => per_field_fn_combinedtype!(f => f.abs()),
             BuiltinFn::Sign => per_field_fn_combinedtype!(f => f.signum()),
@@ -1262,9 +1261,73 @@ impl BuiltinFn {
                 (f1, f2) => f1 - f2 * (f1 / f2).floor()),
             BuiltinFn::Min => per_field_fn2_combinedtype!((f1, f2) => f1.min(f2)),
             BuiltinFn::Max => per_field_fn2_combinedtype!((f1, f2) => f1.max(f2)),
-            BuiltinFn::Clamp => per_field_fn3_2_3_same_type_opt!((FloatLit, DoubleLit, IntLit, UIntLit),
-                (Vec2, DVec2, IVec2, UVec2), (Vec3, DVec3, IVec3, UVec3), (Vec4, DVec4, IVec4, UVec4), (f1, f2, f3) => f1.clamp(f2, f3)),
+            BuiltinFn::Clamp => per_field_fn3_2_3_same_type_opt!(
+                (FloatLit, DoubleLit, IntLit, UIntLit),
+                (Vec2, DVec2, IVec2, UVec2),
+                (Vec3, DVec3, IVec3, UVec3),
+                (Vec4, DVec4, IVec4, UVec4),
+                (f1, f2, f3) => f1.clamp(f2, f3)
+            ),
             // endregion
+
+            // may wanna impl the ones of these that are possible at some point (need checks if they take any mutable variables as input)
+            BuiltinFn::Modf |
+            BuiltinFn::Mix |
+            BuiltinFn::Step |
+            BuiltinFn::Smoothstep |
+            BuiltinFn::Isnan |
+            BuiltinFn::Isinf |
+            BuiltinFn::FloatBitsToUint |
+            BuiltinFn::FloatBitsToInt |
+            BuiltinFn::IntBitsToFloat |
+            BuiltinFn::UintBitsToFloat |
+            BuiltinFn::Fma |
+            BuiltinFn::Frexp |
+            BuiltinFn::Ldexp |
+            BuiltinFn::PackUnorm2x16 |
+            BuiltinFn::PackUnorm4x8 |
+            BuiltinFn::PackSnorm2x16 |
+            BuiltinFn::PackSnorm4x8 |
+            BuiltinFn::UnpackUnorm2x16 |
+            BuiltinFn::UnpackUnorm4x8 |
+            BuiltinFn::UnpackSnorm2x16 |
+            BuiltinFn::UnpackSnorm4x8 |
+            BuiltinFn::PackHalf2x16 |
+            BuiltinFn::UnpackHalf2x16 |
+            BuiltinFn::PackDouble2x32 |
+            BuiltinFn::UnpackDouble2x32 |
+            BuiltinFn::Length |
+            BuiltinFn::Distance |
+            BuiltinFn::Dot |
+            BuiltinFn::Cross |
+            BuiltinFn::Normalize |
+            BuiltinFn::Faceforward |
+            BuiltinFn::Reflect |
+            BuiltinFn::Refract |
+            BuiltinFn::MatrixCompMult |
+            BuiltinFn::OuterProduct |
+            BuiltinFn::Transpose |
+            BuiltinFn::Determinant |
+            BuiltinFn::Inverse |
+            BuiltinFn::LessThan |
+            BuiltinFn::LessThanEqual |
+            BuiltinFn::GreaterThan |
+            BuiltinFn::GreaterThanEqual |
+            BuiltinFn::Equal |
+            BuiltinFn::NotEqual |
+            BuiltinFn::Any |
+            BuiltinFn::All |
+            BuiltinFn::Not |
+            BuiltinFn::UaddCarry |
+            BuiltinFn::UsubBorrow |
+            BuiltinFn::UmulExtended |
+            BuiltinFn::ImulExtended |
+            BuiltinFn::BitfieldExtract |
+            BuiltinFn::BitfieldInsert |
+            BuiltinFn::BitfieldReverse |
+            BuiltinFn::BitCount |
+            BuiltinFn::FindLSB |
+            BuiltinFn::FindMSB  => Err(BuiltinFnError::NotImplemented),
 
             _ => Err(BuiltinFnError::NotConstable),
         }

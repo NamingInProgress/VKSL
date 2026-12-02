@@ -10,16 +10,16 @@ use crate::token::{Operator, TokCtx};
 use crate::{parser, symbol};
 use mvutils::enum_val_ref_mut;
 use std::collections::{HashMap, HashSet};
-use std::convert::identity;
 use itertools::Itertools;
+use num_traits::PrimInt;
 use crate::scope::builtins::BuiltinFnError;
 
-pub fn __inner_map<const N: usize, T, U, R, F: Fn(T, U) -> R>(a: [T; N], b: [U; N], f: F) -> [R; N] {
+pub fn __inner_map2<const N: usize, T, U, R, F: Fn(T, U) -> R>(a: [T; N], b: [U; N], f: F) -> [R; N] {
     a.into_iter().zip(b.into_iter()).map(|(a, b)| f(a, b)).collect_array::<N>().unwrap()
 }
 
 pub fn __inner_map3<const N: usize, T, U, V, R, F: Fn(T, U, V) -> R>(a: [T; N], b: [U; N], c: [V; N], f: F) -> [R; N] {
-    a.into_iter().zip(b.into_iter()).zip(c.into_iter()).map(|((a, b), c)| f(a, b)).collect_array::<N>().unwrap()
+    a.into_iter().zip(b.into_iter()).zip(c.into_iter()).map(|((a, b), c)| f(a, b, c)).collect_array::<N>().unwrap()
 }
 
 pub fn identity_copy<T: Copy>(t: &T) -> T {
@@ -1035,6 +1035,7 @@ fn extract_const(value: Expr, token: TokCtx) -> parser::Result<LitExpr> {
     }
 }
 
+#[allow(clippy::unnecessary_cast)]
 fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser::Result<LitExpr> {
     macro_rules! single_type_binop {
         (
@@ -1049,10 +1050,10 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
                     (Literal::$t1($name1), Literal::$t1($name2)) => Ok(Literal::$t1($expr)),
                 )*
                 $(
-                    (Literal::$t2(a), Literal::$t2(b)) => Ok(Literal::$t2(__inner_map(a, b, |$name1, $name2| $expr))),
+                    (Literal::$t2(a), Literal::$t2(b)) => Ok(Literal::$t2(__inner_map2(a, b, |$name1, $name2| $expr))),
                 )*
                 $(
-                    (Literal::$t3(a), Literal::$t3(b)) => Ok(Literal::$t3(__inner_map(a, b, |a, b| __inner_map(a, b, |$name1, $name2| $expr)))),
+                    (Literal::$t3(a), Literal::$t3(b)) => Ok(Literal::$t3(__inner_map2(a, b, |a, b| __inner_map2(a, b, |$name1, $name2| $expr)))),
                 )*
                 (a, b) => {
                     Err(ParseErr {
@@ -1086,10 +1087,10 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
                     (Literal::$t1($name1), Literal::$t1($name2)) => Ok(Literal::BoolLit($expr)),
                 )*
                 $(
-                    (Literal::$t2(a), Literal::$t2(b)) => Ok(Literal::BoolLit(__inner_map(a, b, |$name1, $name2| $expr).iter().$mergeop(identity_copy))),
+                    (Literal::$t2(a), Literal::$t2(b)) => Ok(Literal::BoolLit(__inner_map2(a, b, |$name1, $name2| $expr).iter().$mergeop(identity_copy))),
                 )*
                 $(
-                    (Literal::$t3(a), Literal::$t3(b)) => Ok(Literal::BoolLit(__inner_map(a, b, |a, b| __inner_map(a, b, |$name1, $name2| $expr).iter().$mergeop(identity_copy)).iter().$mergeop(identity_copy))),
+                    (Literal::$t3(a), Literal::$t3(b)) => Ok(Literal::BoolLit(__inner_map2(a, b, |a, b| __inner_map2(a, b, |$name1, $name2| $expr).iter().$mergeop(identity_copy)).iter().$mergeop(identity_copy))),
                 )*
                 $($(
                     (Literal::$ty1($($tt1)*), Literal::$ty2($($tt2)*)) => Ok(Literal::BoolLit($code1)),
@@ -1108,36 +1109,99 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
         };
     }
 
-    // TODO: fix this shit its a piece of garbage why dont macros let me do recursive looping i want my O(n^2) macro :(
     macro_rules! shift_type_pattern_binop {
         (
             $op:literal,
-            ($(($t1a:ident, $t1b:ident)),*),
-            ($(($t2a:ident, $t2b:ident)),*),
-            ($(($t3a:ident, $t3b:ident)),*),
-            ($a:ident, $b:ident) => $e:expr
+            ($a:ident, $b:ident) => $e:expr,
+            ($ga:ident, $gb:ident),
+            ($($ts:ident),*),
+            ($($tma:ident),*),
+            ($($tmb:ident => ($($tm:ident),*)),*)
         ) => {
-             match (lhs.lit, rhs.lit) {
-                 $(
-                    (Literal::$t1a($a), Literal::$t1b($b)) => Ok(Literal::$t1a($e)),
-                 )*
+            shift_type_pattern_binop!(
+                @construct $op,
+                ($a, $b) => $e,
+                ($($ts => ($ga, $gb)),*),
+                ($($tma => ($ga, $gb)),*),
+                ($($tmb => ($($tm),*)),*)
+            )
+        };
 
-                 $(
-                    (Literal::$t2a(a), Literal::$t2b($b)) => Ok(Literal::$t2a(a.map(|$a| $e)),
-                 )*
+        (
+            @construct $op:literal,
+            ($a:ident, $b:ident) => $e:expr,
+            ($($ts:ident => ($($tsa:ident),*)),*),
+            ($($tma:ident => ($($tsb:ident),*)),*),
+            ($($tmb:ident => ($($tm:ident),*)),*)
+        ) => {
+            shift_type_pattern_binop!(
+                @build $op,
+                ($a, $b) => $e,
+                ( $($( ($ts, $tsa) ),*),* ),
+                ( $($( ($tma, $tsb) ),*),* ),
+                ( $($( ($tmb, $tm) ),*),* )
+            )
+        };
 
-                 $(
-                    (Literal::$t3a(a), Literal::$t3b(b)) => Ok(Literal::$t3a(__inner_map(a, b, |$a, $b| $e))),
-                 )*
+        (
+            @build $op:literal,
+            ($a:ident, $b:ident) => $e:expr,
+            ($(($ts:ident, $tsa:ident)),*),
+            ($(($tma:ident, $tsb:ident)),*),
+            ($(($tmb:ident, $tm:ident)),*)
+        ) => {
+            match (lhs.lit, rhs.lit) {
 
-                 (a, b) => {
+                $(
+                    (Literal::$ts($a), Literal::$tsa($b)) => {
+                        if $b < 0 {
+                            Err(ParseErr {
+                                ty: ParseErrType::NegativeBitShift,
+                                hint: Some(format!("Try making the shift positive: `{} {} -{}`", lhs.lit_tkn, $op, rhs.lit_tkn)),
+                                ctx: rhs.lit_tkn.clone(),
+                            })
+                        } else {
+                            Ok(Literal::$ts($e))
+                        }
+                    }
+                )*
+
+                $(
+                    (Literal::$tma(a), Literal::$tsb($b)) => {
+                        if $b < 0 {
+                            Err(ParseErr {
+                                ty: ParseErrType::NegativeBitShift,
+                                hint: Some(format!("Try making the shift positive: `{} {} -{}`", lhs.lit_tkn, $op, rhs.lit_tkn)),
+                                ctx: rhs.lit_tkn.clone(),
+                            })
+                        } else {
+                            Ok(Literal::$tma(a.map(|$a| $e)))
+                        }
+                    }
+                )*
+
+                $(
+                    (Literal::$tmb(a), Literal::$tm(b)) => {
+                        if b.iter().any(|b| *b < 0) {
+                            Err(ParseErr {
+                                ty: ParseErrType::NegativeBitShift,
+                                hint: Some(format!("Try making the shift positive: `{} {} -{}`", lhs.lit_tkn, $op, rhs.lit_tkn)),
+                                ctx: rhs.lit_tkn.clone(),
+                            })
+                        } else {
+                            Ok(Literal::$tmb(__inner_map2(a, b, |$a, $b| $e)))
+                        }
+                    }
+                )*
+
+                (a, b) => {
                     Err(ParseErr {
-                        ty: ParseErrType::InvalidBinaryOperationForTypes(a.ty(), a.ty(), op),
+                        ty: ParseErrType::InvalidBinaryOperationForTypes(a.ty(), b.ty(), op),
                         hint: Some(format!("Try removing the {} operator: `{}`", lhs.lit_tkn, $op)),
                         ctx,
                     })
-                 }
-             }
+                }
+            }
         };
     }
 
@@ -1272,32 +1336,75 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             })
         }
 
-        // (int uint) (ivec2 uvec2) (ivec3 uvec3) ->
         Operator::Lsh => {
             let lit = shift_type_pattern_binop!(
                 "<<",
-                ((IntLit, IntLit)),
-                ((IVec2, IntLit)),
-                ((IVec2, IVec2)),
-                (a, b) => a << b
+                (a, b) => a.unsigned_shl(b as u32),
+                (IntLit, UIntLit),
+                (IntLit, UIntLit),
+                (IVec2, UVec2, IVec3, UVec3, IVec4, UVec4),
+                (
+                    IVec2 => (IVec2, UVec2),
+                    UVec2 => (IVec2, UVec2),
+                    IVec3 => (IVec3, UVec3),
+                    UVec3 => (IVec3, UVec3),
+                    IVec4 => (IVec4, UVec4),
+                    UVec4 => (IVec4, UVec4)
+                )
             )?;
+
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
                 lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
             })
         }
+        Operator::Rsh => {
+            let lit = shift_type_pattern_binop!(
+                ">>",
+                (a, b) => a.signed_shr(b as u32),
+                (IntLit, UIntLit),
+                (IntLit, UIntLit),
+                (IVec2, UVec2, IVec3, UVec3, IVec4, UVec4),
+                (
+                    IVec2 => (IVec2, UVec2),
+                    UVec2 => (IVec2, UVec2),
+                    IVec3 => (IVec3, UVec3),
+                    UVec3 => (IVec3, UVec3),
+                    IVec4 => (IVec4, UVec4),
+                    UVec4 => (IVec4, UVec4)
+                )
+            )?;
 
-        // 6 lists in order:
-        // 1) unsigned single, single
-        // 2) singed single, single
-        // 3) unsigned multi, single
-        // 4) signed multi, single
-        // 5) unsigned multi, multi
-        // 6) signed multi, multi
+            Ok(LitExpr {
+                ty: Some(lit.ty()),
+                lit,
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+            })
+        }
+        Operator::LogicalRsh => {
+            let lit = shift_type_pattern_binop!(
+                ">>>",
+                (a, b) => a.unsigned_shr(b as u32),
+                (IntLit, UIntLit),
+                (IntLit, UIntLit),
+                (IVec2, UVec2, IVec3, UVec3, IVec4, UVec4),
+                (
+                    IVec2 => (IVec2, UVec2),
+                    UVec2 => (IVec2, UVec2),
+                    IVec3 => (IVec3, UVec3),
+                    UVec3 => (IVec3, UVec3),
+                    IVec4 => (IVec4, UVec4),
+                    UVec4 => (IVec4, UVec4)
+                )
+            )?;
 
-        // Operator::Rsh => {}
-        // Operator::LogicalRsh => {}
+            Ok(LitExpr {
+                ty: Some(lit.ty()),
+                lit,
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+            })
+        }
 
         // Operator::Merge => {}
 
