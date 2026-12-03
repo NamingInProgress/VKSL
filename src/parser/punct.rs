@@ -22,6 +22,7 @@ impl<I: Iterator<Item=char>> Parser<I> {
     }
 }
 
+// imma be real this shit just makes all commas and separates optional but i cant be asked to give a shit since its less intuitive to fix than you might think without a rewrite
 pub struct Punctuated<'a, T, I, G>
     where
         G: for<'b> Fn(&'b mut Parser<I>) -> parser::Result<T>,

@@ -1,3 +1,4 @@
+use std::collections::hash_map::Values;
 use crate::parser;
 use crate::parser::err::{ParseErr, ParseErrType};
 use crate::parser::Parser;
@@ -10,6 +11,7 @@ use std::mem;
 #[derive(Copy, Clone, Debug, Hash, Eq, PartialEq)]
 #[repr(u8)]
 pub enum Modifier {
+    // DO NOT REORDER
     Flat,
     Smooth,
     Noperspective,
@@ -22,6 +24,7 @@ pub enum Modifier {
     STD140,
     STD430,
     Static,
+    Pure,
 }
 
 impl Display for Modifier {
@@ -39,6 +42,7 @@ impl Display for Modifier {
             Modifier::STD140 => "std140",
             Modifier::STD430 => "std430",
             Modifier::Static => "static",
+            Modifier::Pure => "pure",
         }.to_string();
         write!(f, "{}", str)
     }
@@ -72,6 +76,10 @@ impl ResMods {
     pub fn or_default(&mut self, key: RuleKey, default: Modifier) {
         self.found.entry(key).or_insert((default, None));
     }
+
+    pub fn values(&self) -> Values<'_, RuleKey, (Modifier, Option<TokCtx>)> {
+        self.found.values()
+    }
 }
 
 impl<I: Iterator<Item=char>> Parser<I> {
@@ -98,6 +106,7 @@ impl<I: Iterator<Item=char>> Parser<I> {
     pub fn validate_mods(&mut self, mut mods: Mods, usage: ModsUsage) -> parser::Result<ResMods> {
         let mut found = HashMap::new();
 
+        // genuinely what is this for im confused
         if !usage.allows_static {
             if let Some(tkn) = mods.mods.get(&Modifier::Static) {
                 let ctx = tkn.clone();
@@ -105,7 +114,7 @@ impl<I: Iterator<Item=char>> Parser<I> {
                 let e = ParseErr {
                     ty: ParseErrType::IllegalModifier(Modifier::Static),
                     ctx,
-                    hint: Some("the static modifier cannot be used outside of UBOs and SSBOs".to_string()),
+                    hint: Some("the static modifier cannot be used outside of UBOs and SSBOs and functions".to_string()),
                 };
 
                 return Err(e);

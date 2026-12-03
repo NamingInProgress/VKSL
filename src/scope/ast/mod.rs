@@ -36,6 +36,13 @@ impl Ident {
     }
 }
 
+// TODO: impl this for everything!
+pub trait ITokenHolder {
+    fn head(&self) -> TokCtx;
+    fn tail(&self) -> TokCtx;
+    fn merge_and_full(&self) -> TokCtx;
+}
+
 #[derive(Clone, Debug)]
 pub enum Literal {
     BoolLit(bool),
@@ -103,7 +110,7 @@ impl PartialEq for Literal {
                 match (self, other) {
                     $(
                         (Literal::$ty(a), Literal::$ty(b)) => a == b,
-                    )*,
+                    )*
                     (Literal::ArrayLit { items, len, .. }, Literal::ArrayLit { items: items2, len: len2, .. }) => len == len2 && items == items2,
                     (Literal::TupleLit { items, .. }, Literal::TupleLit { items: items2, .. }) => items == items2,
                     (Literal::StructLit { ty, items }, Literal::StructLit { ty: ty2, items: items2 }) => ty == ty2 && items == items2,

@@ -3,11 +3,11 @@ use crate::parser::err::{ParseErr, ParseErrType};
 use crate::scope::ast::expr::{Expr, LitExpr};
 use crate::scope::ast::stmt::{ExprStmt, Stmt};
 use crate::scope::ast::ty::{ArrayType, CastTarget, StructRef, TupleDef, Type};
-use crate::scope::ast::{Ast, Literal};
+use crate::scope::ast::{ty, Ast, Literal};
 use crate::scope::{SharedScope, SwizzlePart, Symbol};
 use crate::token::utils::generate_dummy_expression;
 use crate::token::{Operator, TokCtx};
-use crate::{parser, symbol};
+use crate::{critical_error, parser, symbol};
 use mvutils::enum_val_ref_mut;
 use std::collections::{HashMap, HashSet};
 use itertools::Itertools;
@@ -109,7 +109,7 @@ fn handle_stmt(stmt: Stmt, scope: &SharedScope) -> parser::Result<Stmt> {
                     if sym.ty.as_ref().expect("all consts have type") != &lit.lit.ty() {
                         return Err(ParseErr {
                             ty: ParseErrType::TypeError(sym.ty.take().unwrap(), lit.lit.ty()),
-                            hint: Some(format!("change type of the constant: `const {}: {} = {};`", sym.name.val, lit.lit.ty().as_raw(), lit.lit_tkn)),
+                            hint: Some(format!("consider changing type of the constant: `const {}: {} = {};`", sym.name.val, lit.lit.ty().as_raw(), lit.lit_tkn)),
                             ctx: lit.lit_tkn,
                         })
                     }
@@ -1005,6 +1005,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
             })
         }
         Expr::Assign(a) => {
+            // TODO: figure out how to print a nice error
             Err(ParseErr {
                 ty: ParseErrType::ModificationInConst,
                 ctx: a.eq_tkn,
@@ -1035,7 +1036,8 @@ fn extract_const(value: Expr, token: TokCtx) -> parser::Result<LitExpr> {
     }
 }
 
-#[allow(clippy::unnecessary_cast)]
+// my very tuff completely unreadable macros generate some trivially obviously useless shit but like who the fuck cares it saves so many lines of code
+#[allow(clippy::unnecessary_cast, unused_comparisons)]
 fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser::Result<LitExpr> {
     macro_rules! single_type_binop {
         (
@@ -1406,16 +1408,83 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             })
         }
 
-        // Operator::Merge => {}
+        Operator::Merge => {
+            if let Literal::TupleLit {
+                mut items, ty
+            } = lhs.lit {
+                let Type::Tuple(mut t) = *ty else {
+                    critical_error!();
+                };
 
-        Operator::Assign => {
-            let (_, hist, data, _) = rhs.lit_tkn.get_parts();
-            let future = rhs.lit_tkn.get_future_line();
-            Err(ParseErr {
-                ty: ParseErrType::ModificationInConst,
-                ctx,
-                hint: Some(format!("Remove assignment from const expression: `{hist}{data}{future}`")),
-            })
+                if let Literal::TupleLit {
+                    items: items2, ty: ty2
+                } = rhs.lit {
+                    let Type::Tuple(mut t2) = *ty2 else {
+                        critical_error!();
+                    };
+
+                    for ty in t2.types {
+                        t.types.push(ty);
+                    }
+
+                    for item in items2 {
+                        items.push(item);
+                    }
+
+                    let ty = Type::Tuple(t);
+
+                    Ok(LitExpr {
+                        lit: Literal::TupleLit {
+                            items,
+                            ty: Box::new(ty.clone()),
+                        },
+                        lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+                        ty: Some(ty),
+                    })
+                } else {
+                    t.types.push((rhs.lit.ty(), None));
+
+                    items.push(rhs.lit);
+
+                    let ty = Type::Tuple(t);
+
+                    Ok(LitExpr {
+                        lit: Literal::TupleLit {
+                            items,
+                            ty: Box::new(ty.clone()),
+                        },
+                        lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+                        ty: Some(ty),
+                    })
+                }
+            } else if let Literal::TupleLit {
+                mut items, ty
+            } = rhs.lit {
+                let Type::Tuple(mut t) = *ty else {
+                    critical_error!();
+                };
+
+                t.types.insert(0, (lhs.lit.ty(), None));
+
+                items.insert(0, lhs.lit);
+
+                let ty = Type::Tuple(t);
+
+                Ok(LitExpr {
+                    lit: Literal::TupleLit {
+                        items,
+                        ty: Box::new(ty.clone()),
+                    },
+                    lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+                    ty: Some(ty),
+                })
+            } else {
+                
+
+                // figure smth out
+
+                todo!()
+            }
         }
 
         op => unreachable!("parser generated binop for {}", op),

@@ -237,6 +237,9 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
                     } else if Some('=') == self.peek() {
                         self.inc();
                         OperatorAssign(BitOr)
+                    } else if Some('>') == self.peek() {
+                        self.inc();
+                        Pipe
                     } else {
                         Operator(BitOr)
                     }

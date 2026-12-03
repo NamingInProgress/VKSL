@@ -228,14 +228,18 @@ fn make_struct(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast:
 
     let mut methods = vec![];
     let mut method_decls = vec![];
-    for method in stmt.methods {
+    for mut method in stmt.methods {
         let Some(f_id) = method.symbol_id else { critical_error!() };
+        let fn_static = method.fn_static.take();
+        let pure = method.pure.take();
         let (scope, block) = make_fn(f_id, &struct_scope, method)?;
         methods.push(f_id);
         method_decls.push(MethodDeclStmt {
             symbol,
             scope,
             block: Box::new(block),
+            fn_static,
+            pure,
         })
     }
 
@@ -355,13 +359,17 @@ pub fn conv_stmt(stmt: PStmt, current_scope: &SharedScope) -> Result<Stmt> {
                 block: Box::new(block),
             })
         }
-        PStmt::MethodDecl(s) => {
+        PStmt::MethodDecl(mut s) => {
             let Some(symbol) = s.symbol_id else { critical_error!() };
+            let fn_static = s.fn_static.take();
+            let pure = s.pure.take();
             let (scope, block) = make_fn(symbol, current_scope, s)?;
             Stmt::MethodDecl(MethodDeclStmt {
                 symbol,
                 scope,
-                block: Box::new(block)
+                block: Box::new(block),
+                fn_static,
+                pure,
             })
         }
         PStmt::VarDecl(s) => {

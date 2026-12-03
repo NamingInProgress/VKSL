@@ -1,6 +1,7 @@
 use std::cell::RefCell;
-use std::fmt::{Display, Formatter};
+use std::fmt::{Display, Formatter, Write};
 use std::rc::Rc;
+use itertools::Itertools;
 use crate::parser::ast::ty::PrimitiveType;
 use crate::scope::ast::expr::Expr;
 use crate::scope::ast::stmt::MethodDeclStmt;
@@ -237,12 +238,19 @@ impl Eq for TupleDef {}
 impl Display for TupleDef {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         f.write_str("(")?;
-        for (ty, tok) in &self.types {
+        for ((ty, tok), _) in self.types.iter().tuple_windows::<(_, _)>() {
             Display::fmt(ty, f)?;
             if tok.is_some() {
                 f.write_str(", ")?;
+            } else {
+                f.write_str(" ")?;
             }
         }
+
+        if !self.types.is_empty() {
+            Display::fmt(&self.types.last().unwrap().0, f)?
+        }
+
         f.write_str(")")
     }
 }
@@ -250,12 +258,19 @@ impl Display for TupleDef {
 impl TupleDef {
     pub(crate) fn as_raw(&self) -> String {
         let mut data = "(".to_string();
-        for (ty, tok) in &self.types {
+        for ((ty, tok), _) in self.types.iter().tuple_windows::<(_, _)>() {
             data.push_str(&ty.as_raw());
             if tok.is_some() {
                 data.push_str(", ");
+            } else {
+                data.push_str(" ");
             }
         }
+
+        if !self.types.is_empty() {
+            data.push_str(&self.types.last().unwrap().0.as_raw());
+        }
+
         data.push(')');
         data
     }

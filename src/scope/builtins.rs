@@ -1271,7 +1271,6 @@ impl BuiltinFn {
             // endregion
 
             // may wanna impl the ones of these that are possible at some point (need checks if they take any mutable variables as input)
-            BuiltinFn::Modf |
             BuiltinFn::Mix |
             BuiltinFn::Step |
             BuiltinFn::Smoothstep |

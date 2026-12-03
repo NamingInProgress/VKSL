@@ -1,6 +1,6 @@
 use crate::parser::ast::expr::{AccessExpr, AccessFnCallExpr, ArrayExpr, AssignExpr, BinExpr, BlockExpr, Expr, FnCallExpr, IndexExpr, LitExpr, NonuniformExpr, PostFixExpr, PreFixExpr, TernaryExpr, ThisExpr, TupleAccessExpr, TupleExpr, UnaryExpr, VarExpr};
 use crate::{parser, Te, T};
-use crate::parser::ast::{AsExpr, ConstructExpr, FieldInit};
+use crate::parser::ast::{AsExpr, ConstructExpr, FieldInit, Ident};
 use crate::parser::ast::ty::PrimitiveType;
 use crate::parser::err::ParseErrType;
 use crate::parser::Parser;
@@ -154,15 +154,18 @@ impl<I: Iterator<Item = char>> Parser<I> {
                 let mut args = self.parse_punctuated(T![,], T![')'], true, Self::parse_expr).try_collect()?;
                 let close_tkn = self.expect_next(Te![')'])?.ctx;
 
-                if args.len() == 1 && args[0].1.is_none()  {
-                    args.pop().expect("vec has exactly 1 element").0
-                } else {
-                    Expr::Tuple(TupleExpr {
-                        open_tkn: next.ctx,
-                        args,
-                        close_tkn,
-                    })
-                }
+                Expr::Tuple(TupleExpr {
+                    open_tkn: next.ctx,
+                    args,
+                    close_tkn,
+                })
+
+                // maybe will come back
+                // if args.len() == 1 && args[0].1.is_none()  {
+                //     args.pop().expect("vec has exactly 1 element").0
+                // } else {
+                //
+                // }
             }
             TokenType::LBracket => {
                 let args = self.parse_punctuated(T![,], T![']'], true, Self::parse_expr).try_collect()?;
@@ -204,8 +207,9 @@ impl<I: Iterator<Item = char>> Parser<I> {
             TokenType::Semi => (ParseErrType::UnconstrainedUnexpectedToken(TokenType::Semi), "consider adding a valid expression before the `;`".to_string()),
             TokenType::Colon => (ParseErrType::UnconstrainedUnexpectedToken(TokenType::Colon), "`:` cannot be used outside of tetrahedron operators, consider removing the `:` or wrapping in a tetrahedron operator\nif you already are inside a tetrahedron operator, consider adding a valid expression before the `:`".to_string()),
             TokenType::Question => (ParseErrType::UnconstrainedUnexpectedToken(TokenType::Question), "`?` requires a preceding expression, consider adding a valid expression before the `?`".to_string()),
+            TokenType::Pipe => (ParseErrType::UnconstrainedUnexpectedToken(TokenType::Pipe), "consider removing the `|>` or adding an preceding it".to_string()),
             TokenType::Operator(op) => (ParseErrType::NonUnaryCompatibleOperator(op), format!("consider removing `{op}` or adding an expression before it to transform into a binary expression")),
-            TokenType::OperatorAssign(op) => (ParseErrType::AssignOpNotAllowedAtExpressionHead, format!("consider transforming into a non assignment expression: `{op}`, or removing the erroneous `{op}`")),
+            TokenType::OperatorAssign(op) => (ParseErrType::AssignOpNotAllowedAtExpressionHead, format!("consider transforming into a non assignment expression: `{op}`, or removing the erroneous `=`")),
             TokenType::Keyword(keyword) => {
                 todo!()
             }
@@ -213,13 +217,14 @@ impl<I: Iterator<Item = char>> Parser<I> {
         }
     }
 
-    //     Ternary(TernaryExpr), $secon ? $parse : $parse   --DONE
-    //     Access(AccessExpr),  $secon . (ident.)*          --DONE
-    //     AccessFn(AccessFnExpr),  $secon . ident($parse*) --DONE
-    //     PostFix(PostFixExpr), $secon ++ || --            --DONE
-    //     Index(IndexExpr),  $secon[$parse]                --DONE
-    //     Assign(AssignExpr), $secon = $parse              --DONE
-    //     As(AsExpr),  $secon as $type                     --DONE
+    //     Ternary(TernaryExpr), $secon ? $parse : $parse       --DONE
+    //     Access(AccessExpr),  $secon . (ident.)*              --DONE
+    //     AccessFn(AccessFnExpr),  $secon . ident($parse*)     --DONE
+    //     PostFix(PostFixExpr), $secon ++ || --                --DONE
+    //     Index(IndexExpr),  $secon[$parse]                    --DONE
+    //     Assign(AssignExpr), $secon = $parse                  --DONE
+    //     As(AsExpr),  $secon as $type                         --DONE
+    //     Pipe(FunctionCallExpr), $secon |> $ident(\($args\))? --
 
     fn parse_secondary_expression(&mut self, primary: Expr) -> parser::Result<Expr> {
         match self.unwrap_peek() {
@@ -311,6 +316,77 @@ impl<I: Iterator<Item = char>> Parser<I> {
                     index: Box::new(expr),
                     close_tkn
                 }))
+            }
+            Ok(Token { ty: TokenType::Pipe, ctx }) => {
+                self.skip();
+                let next = self.unwrap_next()?;
+                match next.ty {
+                    TokenType::Ident(val) => {
+                        let ident = Ident { val, tkn: next.ctx };
+                        if let Ok(Token { ty: TokenType::LParen, .. }) = self.unwrap_peek() {
+                            let open_tkn = self.unwrap_next()?.ctx;
+                            let mut args = self.parse_punctuated(T![,], T![')'], true, Self::parse_expr).try_collect()?;
+                            if !args.is_empty() {
+                                let last = args.len() - 1;
+                                args[last].1 = Some(ctx);
+                            }
+                            args.push((primary, None));
+                            let close_tkn = self.expect_next(Te!(')'))?.ctx;
+                            self.parse_secondary_expression(Expr::FnCall(FnCallExpr {
+                                ident,
+                                open_tkn,
+                                args,
+                                close_tkn,
+                            }))
+                        } else {
+                            self.parse_secondary_expression(Expr::FnCall(FnCallExpr {
+                                ident,
+                                open_tkn: ctx.clone(),
+                                args: vec![(primary, None)],
+                                close_tkn: ctx,
+                            }))
+                        }
+                    }
+                    TokenType::LParen => {
+                        let mut args = self.parse_punctuated(T![,], T![')'], true, Self::parse_expr).try_collect()?;
+                        if !args.is_empty() {
+                            let last = args.len() - 1;
+                            args[last].1 = Some(ctx);
+                        }
+                        args.push((primary, None));
+
+                        let close_tkn = self.expect_next(Te![')'])?.ctx;
+
+                        // get fucked tuple collaposr
+                        // if args.len() == 1 && args[0].1.is_none()  {
+                        //     self.parse_secondary_expression(args.pop().expect("vec has exactly 1 element").0)
+                        // } else {
+                        self.parse_secondary_expression(Expr::Tuple(TupleExpr {
+                            open_tkn: next.ctx,
+                            args,
+                            close_tkn,
+                        }))
+                        //}
+                    }
+                    TokenType::LBracket => {
+                        let mut args = self.parse_punctuated(T![,], T![']'], true, Self::parse_expr).try_collect()?;
+                        if !args.is_empty() {
+                            let last = args.len() - 1;
+                            args[last].1 = Some(ctx);
+                        }
+                        args.push((primary, None));
+
+                        let close_tkn = self.expect_next(Te![']'])?.ctx;
+                        self.parse_secondary_expression(Expr::Array(ArrayExpr {
+                            open_tkn: next.ctx,
+                            args,
+                            close_tkn,
+                        }))
+                    }
+                    _ => Err(self.token_err(ParseErrType::UnexpectedToken(next.clone(), Te![ID '[' '(']), next))
+                }
+
+
             }
             _ => Ok(primary)
         }

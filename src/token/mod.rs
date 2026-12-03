@@ -366,6 +366,7 @@ pub enum TokenType {
     Semi,
     Colon,
     Question,
+    Pipe,
 
     Keyword(Keyword),
     Literal(Literal),
@@ -403,6 +404,8 @@ pub enum Keyword {
     STD430,
     #[casing(Lower)]
     Static,
+    #[casing(Lower)]
+    Pure,
     
     // END OF MODIFIERS
     #[casing(Lower)]
@@ -449,6 +452,8 @@ pub enum Keyword {
     This,
     #[casing(Lower)]
     As,
+    #[casing(Lower)]
+    Flip
 }
 
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -528,6 +533,7 @@ impl Display for TokenType {
             TokenType::Semi => f.write_str(";"),
             TokenType::Colon => f.write_str(":"),
             TokenType::Question => f.write_str("?"),
+            TokenType::Pipe => f.write_str("|>"),
             TokenType::Keyword(kw) => write!(f, "{kw}"),
             TokenType::Literal(lit) => write!(f, "{lit}"),
             TokenType::Operator(op) => write!(f, "{op}"),
@@ -574,6 +580,8 @@ impl Display for Keyword {
             Keyword::Nonuniform => "nonuniform",
             Keyword::This => "this",
             Keyword::As => "as",
+            Keyword::Pure => "pure",
+            Keyword::Flip => "flip"
         })
     }
 }

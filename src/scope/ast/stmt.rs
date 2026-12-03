@@ -86,8 +86,8 @@ pub struct MethodDeclStmt {
     pub symbol: SymbolId,
     pub scope: SharedScope,
     pub block: Box<Stmt>,
-    
-    
+    pub fn_static: Option<TokCtx>,
+    pub pure: Option<TokCtx>,
 }
 
 #[derive(Clone, Debug)]

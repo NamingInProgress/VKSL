@@ -352,6 +352,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
             let usage = ModsUsage::default()
                 .with_rule("packing_type", ModRule::EitherOr(vec![Modifier::STD140, Modifier::STD430]))
                 .with_rule("access", ModRule::EitherOr(vec![Modifier::Readonly, Modifier::Writeonly]))
+                .with_rule("static", ModRule::OnceOr(Modifier::Static))
                 .allow_static();
 
             let resolved = self.validate_mods(mods, usage)?;
@@ -381,6 +382,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
         } else if let Type::StructDef(_) = ty {
             let usage = ModsUsage::default()
                 .with_rule("packing_type", ModRule::EitherOr(vec![Modifier::STD140, Modifier::STD430]))
+                .with_rule("static", ModRule::OnceOr(Modifier::Static))
                 .allow_static();
 
             let resolved = self.validate_mods(mods, usage)?;
@@ -437,6 +439,26 @@ impl<I: Iterator<Item = char>> Parser<I> {
 
     pub fn parse_method_decl(&mut self) -> parser::Result<Stmt> {
         let fn_tkn = self.expect_next(Te!(fn))?.ctx;
+
+        let mods = self.parse_mods()?;
+        let usage = ModsUsage::default()
+            .with_rule("pure", ModRule::OnceOr(Modifier::Pure))
+            .with_rule("static", ModRule::OnceOr(Modifier::Static))
+            .allow_static();
+        let resolved = self.validate_mods(mods, usage)?;
+
+        // i feel this could be better but idc the resmods are weird
+        let mut fn_static = None;
+        let mut pure = None;
+
+        for (m, ctx) in resolved.values() {
+            match *m {
+                Modifier::Static => fn_static = ctx.clone(),
+                Modifier::Pure => pure = ctx.clone(),
+                _ => {}
+            }
+        }
+
         let name = self.expect_ident()?;
         let mut params = vec![];
 
@@ -484,6 +506,8 @@ impl<I: Iterator<Item = char>> Parser<I> {
                 r_paren,
                 arrow_tkn,
                 return_type,
+                fn_static,
+                pure,
                 block: Box::new(block.into()),
                 symbol_id: None,
                 fut_scope: None,
