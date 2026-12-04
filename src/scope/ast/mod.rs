@@ -1,5 +1,6 @@
 use crate::{parser, token};
 use crate::parser::ast::{PrimitivePrimitiveType, PrimitiveType};
+use crate::parser::err::ParseErrType;
 use crate::scope::ast::stmt::Stmt;
 use crate::scope::ast::ty::{ArrayType, PrimitiveRef, StructRef, Type};
 use crate::scope::SymbolId;
@@ -392,5 +393,50 @@ impl Literal {
             Literal::DMat4x3(_) => Some(PrimitivePrimitiveType::F64),
             _ => None,
         }
+    }
+    
+    pub fn is_matrix(&self) -> bool {
+        match self {
+            Literal::Mat2(_) | Literal::DMat2(_) | Literal::Mat3(_) | Literal::DMat3(_) | Literal::Mat4(_) | Literal::DMat4(_) |
+            Literal::Mat2x3(_) | Literal::DMat2x3(_) | Literal::Mat2x4(_) | Literal::DMat2x4(_) |
+            Literal::Mat3x2(_) | Literal::DMat3x2(_) | Literal::Mat3x4(_) | Literal::DMat3x4(_) |
+            Literal::Mat4x2(_) | Literal::DMat4x2(_) | Literal::Mat4x3(_) | Literal::DMat4x3(_) => true,
+            _ => false,
+        }
+    }
+
+    pub fn try_cast(left: Literal, right: Literal) -> Result<(Literal, Literal), ParseErrType> {
+        let (Some(l_ppt), Some(r_ppt)) = (left.primitive_ty(), right.primitive_ty()) else {
+            return Err(ParseErrType::InvalidImplicitCast(left.ty(), right.ty()));
+        };
+        
+        if l_ppt == r_ppt {
+            return Ok((left, right));
+        }
+
+        match (&right, l_ppt) {
+            (Literal::IntLit(a), PrimitivePrimitiveType::F32) => return Ok((left, Literal::FloatLit(*a as f32))),
+            (Literal::UIntLit(a), PrimitivePrimitiveType::F32) => return Ok((left, Literal::FloatLit(*a as f32))),
+            (Literal::FloatLit(a), PrimitivePrimitiveType::F64) => return Ok((left, Literal::DoubleLit(*a as f64))),
+
+            // Statistically less probable
+            (Literal::IntLit(a), PrimitivePrimitiveType::F64) => return Ok((left, Literal::DoubleLit(*a as f64))),
+            (Literal::UIntLit(a), PrimitivePrimitiveType::F64) => return Ok((left, Literal::DoubleLit(*a as f64))),
+            _ => {}
+        }
+
+        // Statistically even less probably
+        match (&left, r_ppt) {
+            (Literal::IntLit(a), PrimitivePrimitiveType::F32) => return Ok((Literal::FloatLit(*a as f32), right)),
+            (Literal::UIntLit(a), PrimitivePrimitiveType::F32) => return Ok((Literal::FloatLit(*a as f32), right)),
+            (Literal::FloatLit(a), PrimitivePrimitiveType::F64) => return Ok((Literal::DoubleLit(*a as f64), right)),
+
+            // Statistically less probable
+            (Literal::IntLit(a), PrimitivePrimitiveType::F64) => return Ok((Literal::DoubleLit(*a as f64), right)),
+            (Literal::UIntLit(a), PrimitivePrimitiveType::F64) => return Ok((Literal::DoubleLit(*a as f64), right)),
+            _ => {}
+        }
+
+        Err(ParseErrType::InvalidImplicitCast(left.ty(), right.ty()))
     }
 }

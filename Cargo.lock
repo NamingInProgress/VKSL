@@ -580,6 +580,7 @@ dependencies = [
  "mvutils",
  "mvutils-proc-macro",
  "num-traits",
+ "paste",
  "rand",
 ]
 

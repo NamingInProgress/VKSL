@@ -89,4 +89,5 @@ const 💀: () = ();
 const 👂: (int int) = (1 2);
 const a''''': (int int int int) = 👂 -> 💀 <- 👂;
 
-const zorsth:f32 = 1.0 + 1;
+const zorsth: vec4 = 1 + vec3(1.0) <- 1;
+const z2: ivec3 = ivec3(15) / int(5);
