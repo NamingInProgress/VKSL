@@ -74,8 +74,8 @@ impl VkslCompiler {
     fn process_file(&mut self, path: PathBuf) -> parser::Result<(parser::ast::Ast, parser::ast::Ast)> {
         let mut buffer = String::new();
         let parent_dir = path.parent().expect("Path is a file thus has a parent").to_path_buf();
-        File::open(path).map_err(Self::io_err)?.read_to_string(&mut buffer).map_err(Self::io_err)?;
-        let tokens = Tokenizer::new(buffer.chars(), Some(Path::new("simple.vksl").into()));
+        File::open(path.clone()).map_err(Self::io_err)?.read_to_string(&mut buffer).map_err(Self::io_err)?;
+        let tokens = Tokenizer::new(buffer.chars(), Some(path));
         let parser = Parser::new(tokens);
         let (structs, ast, includes) = parser.parse()?;
 

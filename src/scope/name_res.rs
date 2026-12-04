@@ -137,7 +137,7 @@ fn make_input(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::Inp
 }
 
 fn make_output(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::OutputStmt) -> Result<SymbolId> {
-    make_symbol(ident, current_scope, move |id| Ok(Symbol::Input(VarSym {
+    make_symbol(ident, current_scope, move |id| Ok(Symbol::Output(VarSym {
         id,
         kw_tkn: stmt.output_tkn,
         name: Ident::convert(stmt.name, id),
@@ -156,7 +156,7 @@ fn make_output(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::Ou
 }
 
 fn make_provide(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::ProvideStmt) -> Result<SymbolId> {
-    make_symbol(ident, current_scope, move |id| Ok(Symbol::Input(VarSym {
+    make_symbol(ident, current_scope, move |id| Ok(Symbol::Provide(VarSym {
         id,
         kw_tkn: stmt.provide_tkn,
         name: Ident::convert(stmt.name, id),
