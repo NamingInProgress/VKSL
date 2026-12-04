@@ -1,5 +1,5 @@
 use crate::{parser, token};
-use crate::parser::ast::PrimitiveType;
+use crate::parser::ast::{PrimitivePrimitiveType, PrimitiveType};
 use crate::scope::ast::stmt::Stmt;
 use crate::scope::ast::ty::{ArrayType, PrimitiveRef, StructRef, Type};
 use crate::scope::SymbolId;
@@ -377,19 +377,19 @@ impl Literal {
         }
     }
 
-    pub fn primitive_ty(&self) -> Option<Type> {
+    pub fn primitive_ty(&self) -> Option<PrimitivePrimitiveType> {
         match self {
-            Literal::BoolLit(_) | Literal::BVec2(_) | Literal::BVec3(_) | Literal::BVec4(_) => Some(PrimitiveType::Bool.into()),
-            Literal::IntLit(_) | Literal::IVec2(_) | Literal::IVec3(_) | Literal::IVec4(_) => Some(PrimitiveType::Int.into()),
-            Literal::UIntLit(_) | Literal::UVec2(_) | Literal::UVec3(_) | Literal::UVec4(_) => Some(PrimitiveType::Uint.into()),
+            Literal::BoolLit(_) | Literal::BVec2(_) | Literal::BVec3(_) | Literal::BVec4(_) => Some(PrimitivePrimitiveType::Bool),
+            Literal::IntLit(_) | Literal::IVec2(_) | Literal::IVec3(_) | Literal::IVec4(_) => Some(PrimitivePrimitiveType::Int),
+            Literal::UIntLit(_) | Literal::UVec2(_) | Literal::UVec3(_) | Literal::UVec4(_) => Some(PrimitivePrimitiveType::Uint),
             Literal::FloatLit(_) | Literal::Vec2(_) | Literal::Vec3(_) | Literal::Vec4(_) |
             Literal::Mat2(_) | Literal::Mat3(_) | Literal::Mat4(_) | Literal::Mat2x3(_) |
             Literal::Mat2x4(_) | Literal::Mat3x2(_) | Literal::Mat3x4(_) | Literal::Mat4x2(_) |
-            Literal::Mat4x3(_) => Some(PrimitiveType::F32.into()),
+            Literal::Mat4x3(_) => Some(PrimitivePrimitiveType::F32),
             Literal::DoubleLit(_) | Literal::DVec2(_) | Literal::DVec3(_) | Literal::DVec4(_) |
             Literal::DMat2(_) | Literal::DMat3(_) | Literal::DMat4(_) | Literal::DMat2x3(_) |
             Literal::DMat2x4(_) | Literal::DMat3x2(_) | Literal::DMat3x4(_) | Literal::DMat4x2(_) |
-            Literal::DMat4x3(_) => Some(PrimitiveType::F64.into()),
+            Literal::DMat4x3(_) => Some(PrimitivePrimitiveType::F64),
             _ => None,
         }
     }

@@ -59,6 +59,8 @@ const p: vec4 = 4.0 |> vec4(1.0 2.0 3.0);
 
 const q: vec4 = 1.0 |> vec4;
 
+const r: vec4 = vec3(0.5) <- 1;
+
 const test: Test = Test { a: 1 b: [1] };
 struct Test {
     a: int;
@@ -86,3 +88,5 @@ const pushfront: (int int int) = 1 -> (2 3);
 const 💀: () = ();
 const 👂: (int int) = (1 2);
 const a''''': (int int int int) = 👂 -> 💀 <- 👂;
+
+const zorsth:f32 = 1.0 + 1;

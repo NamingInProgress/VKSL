@@ -92,6 +92,9 @@ pub enum ParseErrType {
     IncludeNotFound(String),
     InvalidBinaryOperationForTypes(Type, Type, Operator),
     NegativeBitShift,
+    MergeCannotDeduceType,
+    MergeOutOfBounds,
+    InvalidImplicitCast(Type, Type),
     CompilerVersionAlpha,
 }
 
@@ -288,6 +291,15 @@ impl ParseErrType {
             ParseErrType::NegativeBitShift => {
                 "bit shifts cannot accept a negative number as the second parameter".to_string()
             }
+            ParseErrType::MergeCannotDeduceType => {
+                "merge operator cannot deduce desired output type of operation".to_string()
+            }
+            ParseErrType::MergeOutOfBounds => {
+                "merge operator creates vector type with more than 4 dimensions".to_string()
+            }
+            ParseErrType::InvalidImplicitCast(a, b) => {
+                format!("Type `{a}` can not be implicitly cast to type `{b}`")
+            }
             ParseErrType::CompilerVersionAlpha => {
                 "sad as it may be, the compiler is still in alpha and we do not support everything we should yet".to_string()
             }
@@ -356,6 +368,9 @@ impl ParseErrType {
             ParseErrType::IncludeNotFound(_) => "invalid include".to_string(),
             ParseErrType::InvalidBinaryOperationForTypes(_, _, _) => "invalid binary operation for provided types".to_string(),
             ParseErrType::NegativeBitShift => "illegal negative number".to_string(),
+            ParseErrType::MergeCannotDeduceType => "unclear merge type".to_string(),
+            ParseErrType::MergeOutOfBounds => "out of bounds merge".to_string(),
+            ParseErrType::InvalidImplicitCast(_, _) => "invalid implicit cast".to_string(),
             ParseErrType::CompilerVersionAlpha => "be excited for the update!".to_string(),
         }
     }

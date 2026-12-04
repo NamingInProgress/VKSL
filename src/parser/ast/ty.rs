@@ -125,6 +125,16 @@ impl Display for TupleType {
     }
 }
 
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum PrimitivePrimitiveType {
+    F32,
+    F64,
+    Int,
+    Uint,
+    Bool,
+}
+
 #[derive(Copy, Clone, Debug, Eq, PartialEq, TryFromString)]
 pub enum PrimitiveType {
     #[casing(Lower)]
