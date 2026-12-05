@@ -19,7 +19,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
                 Ok(SemiStmt { semi_tkn: self.expect_semi()?.ctx }.into())
             }
             TokenType::Keyword(kw) => {
-                Ok(self.parse_keyword(kw, allow_include)?)
+                Ok(self.parse_keyword(kw)?)
             }
             TokenType::LBrace => {
                 Ok(self.parse_block()?.into())
@@ -58,13 +58,12 @@ impl<I: Iterator<Item = char>> Parser<I> {
         )
     }
 
-    pub fn parse_keyword(&mut self, keyword: Keyword, allow_include: bool) -> parser::Result<Stmt> {
+    pub fn parse_keyword(&mut self, keyword: Keyword) -> parser::Result<Stmt> {
         match keyword {
             Keyword::Input => self.parse_shader_input(false),
             Keyword::Provide => self.parse_shader_input(true),
             Keyword::Output => self.parse_shader_output(),
-            // TODO: temporary probably? idk maybe this isnt possible so
-            Keyword::Fn if allow_include => self.parse_method_decl(),
+            Keyword::Fn => self.parse_method_decl(),
             Keyword::Struct => self.parse_struct(DefaultRuleset::default()),
             Keyword::Uniform => self.parse_uniform_decl(),
             Keyword::PushConstants => self.parse_push_constants(),

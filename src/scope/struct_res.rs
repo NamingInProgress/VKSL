@@ -13,6 +13,7 @@ type Result<T> = parser::Result<T>;
 
 // TODO: huge imporant todo GASP ALARM: this must be updated so that in the first phase we retain the tokens for each name, and errors should display source files
 
+// TODO: VERY IMPORANT: currently structs with functions fuck themselves very very hard, this needs to be changed
 fn handle_struct(stmt: &mut StructStmt, scope: &SharedScope) -> Result<()> {
     let struct_scope = ResolvedScope::with_parent(scope.clone());
     stmt.fut_scope = Some(struct_scope);
@@ -173,6 +174,8 @@ fn handle_stmt(stmt: &mut PStmt, scope: &SharedScope) -> Result<()> {
             handle_type(&mut s.ty, scope)?;
         }
         PStmt::Struct(s) => {
+
+
             handle_struct(s, scope)?;
         }
         PStmt::Block(s) => {
@@ -275,11 +278,17 @@ fn handle_expr(expr: &mut PExpr, scope: &SharedScope) -> Result<()> {
                 handle_expr(&mut e.expr, scope)?;
             }
         }
-        PExpr::This(_) | PExpr::Literal(_) | PExpr::Variable(_) => {
-            //YOOO WE CAN SKIP NO WORK HERE
-        }
         PExpr::As(e) => {
             handle_type(&mut e.ty, scope)?;
+        }
+        PExpr::If(s) => {
+            handle_stmt(&mut s.branch, scope)?;
+            if let Some(else_branch) = &mut s.else_branch {
+                handle_stmt(else_branch, scope)?;
+            }
+        }
+        PExpr::This(_) | PExpr::Literal(_) | PExpr::Variable(_) => {
+            //YOOO WE CAN SKIP NO WORK HERE
         }
     }
 

@@ -31,6 +31,7 @@ pub enum Expr {
     This(ThisExpr),
     As(AsExpr),
     Construct(ConstructExpr),
+    If(IfExpr),
 }
 
 #[derive(Clone, Debug)]
@@ -182,4 +183,15 @@ pub struct FieldInit {
     pub name: Ident,
     pub colon_tkn: TokCtx,
     pub expr: Box<Expr>,
+}
+
+#[derive(Clone, Debug)]
+pub struct IfExpr {
+    pub if_tkn: TokCtx,
+    pub l_paren: TokCtx,
+    pub cond: Box<Expr>,
+    pub r_paren: TokCtx,
+    pub branch: Box<Stmt>,
+    pub else_tkn: Option<TokCtx>,
+    pub else_branch: Option<Box<Stmt>>,
 }

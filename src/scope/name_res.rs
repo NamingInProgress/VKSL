@@ -1,6 +1,6 @@
 use crate::{critical_error, parser};
 use crate::parser::mods::ResMods;
-use crate::scope::ast::expr::{AccessExpr, AccessFnCallExpr, ArrayExpr, AsExpr, AssignExpr, BinExpr, BlockExpr, BuiltinFnCallExpr, ConstructExpr, ConstructorExpr, Expr, FieldInit, FnCallExpr, IndexExpr, LitExpr, NonuniformExpr, PostFixExpr, PreFixExpr, TernaryExpr, ThisExpr, TupleAccessExpr, TupleExpr, UnaryExpr, VarExpr};
+use crate::scope::ast::expr::{AccessExpr, AccessFnCallExpr, ArrayExpr, AsExpr, AssignExpr, BinExpr, BlockExpr, BuiltinFnCallExpr, ConstructExpr, ConstructorExpr, Expr, FieldInit, FnCallExpr, IfExpr, IndexExpr, LitExpr, NonuniformExpr, PostFixExpr, PreFixExpr, TernaryExpr, ThisExpr, TupleAccessExpr, TupleExpr, UnaryExpr, VarExpr};
 use crate::scope::ast::stmt::{BlockStmt, BreakStmt, CompoundStmt, ConstDeclStmt, ContinueStmt, ExprStmt, ExtensionStmt, ForStmt, IfStmt, InputStmt, MethodDeclStmt, OutputStmt, ProvideStmt, PushConstantsStmt, ReturnStmt, SemiStmt, Stmt, StructStmt, UniformStmt, VarDeclStmt, WhileStmt, YieldStmt};
 use crate::scope::ast::ty::{ArrayType, PrimitiveRef, StructDef, StructRef, TupleDef, Type};
 use crate::scope::ast::{Ast, Ident};
@@ -691,6 +691,7 @@ pub fn conv_expr(expr: PExpr, current_scope: &SharedScope) -> Result<Expr> {
             for (expr, tkn) in e.args {
                 args.push((conv_expr(expr, current_scope)?, tkn))
             }
+            
 
             Expr::AccessFnCall(AccessFnCallExpr {
                 parent: Box::new(conv_expr(*e.parent, current_scope)?),
@@ -738,6 +739,19 @@ pub fn conv_expr(expr: PExpr, current_scope: &SharedScope) -> Result<Expr> {
                 fields,
                 brace2_tkn: s.brace2_tkn,
                 ty: None,
+            })
+        }
+        PExpr::If(s) => {
+            let cond = Box::new(conv_expr(*s.cond, current_scope)?);
+            let branch = conv_stmt(*s.branch, current_scope)?;
+            Expr::If(IfExpr {
+                if_tkn: s.if_tkn,
+                l_paren: s.l_paren,
+                cond,
+                r_paren: s.r_paren,
+                branch: Box::new(branch),
+                else_tkn: s.else_tkn,
+                else_branch: conv_stmt_opt_box(s.else_branch, current_scope)?,
             })
         }
     })

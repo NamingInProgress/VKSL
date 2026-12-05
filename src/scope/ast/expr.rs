@@ -35,6 +35,7 @@ pub enum Expr {
     As(AsExpr),
     Construct(ConstructExpr),
     Constructor(ConstructorExpr),
+    If(IfExpr),
 }
 
 #[derive(Clone, Debug)]
@@ -224,4 +225,15 @@ pub struct ConstructorExpr {
     pub args: Vec<(Expr, Option<TokCtx>)>,
     pub close_tkn: TokCtx,
     pub ty: Option<Type>
+}
+
+#[derive(Clone, Debug)]
+pub struct IfExpr {
+    pub if_tkn: TokCtx,
+    pub l_paren: TokCtx,
+    pub cond: Box<Expr>,
+    pub r_paren: TokCtx,
+    pub branch: Box<Stmt>,
+    pub else_tkn: Option<TokCtx>,
+    pub else_branch: Option<Box<Stmt>>,
 }

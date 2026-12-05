@@ -64,7 +64,6 @@ fn handle_stmt(stmt: Stmt, scope: &SharedScope) -> parser::Result<Stmt> {
             if let Some(branch) = s.else_branch {
                 s.else_branch = Some(Box::new(handle_stmt(*branch, scope)?))
             }
-            optional_stmt!(s, else_branch);
             Stmt::If(s)
         }
         Stmt::For(mut s) => {
@@ -455,6 +454,14 @@ fn handle_non_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<Expr
             }
             c.args = new_args;
             Ok(Expr::Constructor(c))
+        }
+        Expr::If(mut s) => {
+            s.cond = Box::new(handle_non_const_expr(*s.cond, scope)?);
+            s.branch = Box::new(handle_stmt(*s.branch, scope)?);
+            if let Some(branch) = s.else_branch {
+                s.else_branch = Some(Box::new(handle_stmt(*branch, scope)?))
+            }
+            Ok(Expr::If(s))
         }
     }
 }
@@ -1025,6 +1032,13 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
                 ty: ParseErrType::NotAllowed,
                 ctx: n.nonuniform_tkn,
                 hint: None,
+            })
+        }
+        Expr::If(i) => {
+            Err(ParseErr {
+                ty: ParseErrType::CompilerVersionAlpha,
+                ctx: i.if_tkn,
+                hint: Some(format!("const if statements and const functions are not supported yet, for now try replacing with a tetrahedron operator: `{} ? ... : ...`", TokCtx::merge(i.l_paren, i.r_paren))),
             })
         }
     }

@@ -1,6 +1,6 @@
 use crate::parser::ast::expr::{AccessExpr, AccessFnCallExpr, ArrayExpr, AssignExpr, BinExpr, BlockExpr, Expr, FnCallExpr, IndexExpr, LitExpr, NonuniformExpr, PostFixExpr, PreFixExpr, TernaryExpr, ThisExpr, TupleAccessExpr, TupleExpr, UnaryExpr, VarExpr};
 use crate::{parser, Te, T};
-use crate::parser::ast::{AsExpr, ConstructExpr, FieldInit, Ident};
+use crate::parser::ast::{AsExpr, ConstructExpr, FieldInit, Ident, IfExpr, IfStmt};
 use crate::parser::ast::ty::PrimitiveType;
 use crate::parser::err::ParseErrType;
 use crate::parser::Parser;
@@ -110,6 +110,30 @@ impl<I: Iterator<Item = char>> Parser<I> {
             TokenType::Keyword(Keyword::This) => {
                 Expr::This(ThisExpr {
                     this_tkn: next.ctx,
+                })
+            }
+            TokenType::Keyword(Keyword::If) => {
+                let l_paren = self.expect_next(Te!('('))?.ctx;
+                let cond = Box::new(self.parse_expr()?);
+                let r_paren = self.expect_next(Te!(')'))?.ctx;
+
+                let branch = self.parse_block_or_stmt()?;
+
+                let mut else_branch = None;
+                let mut else_tkn = None;
+                if self.check_next(Te![else])? {
+                    else_tkn = Some(self.unwrap_next()?.ctx);
+                    else_branch = Some(self.parse_block_or_stmt()?);
+                }
+
+                Expr::If(IfExpr {
+                    if_tkn: next.ctx,
+                    l_paren,
+                    cond,
+                    r_paren,
+                    branch,
+                    else_tkn,
+                    else_branch
                 })
             }
             TokenType::Ident(name) => {
