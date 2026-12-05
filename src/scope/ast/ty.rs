@@ -23,6 +23,8 @@ pub enum CastTarget {
 pub enum Type {
     // ONLY used for 0 length array at initialization + void function return type
     Void,
+    // ! type, only appears after type res
+    Never,
     Primitive(PrimitiveRef),
     ArrayOf(ArrayType),
     StructRef(StructRef),
@@ -52,6 +54,7 @@ impl Type {
     pub fn as_raw(&self) -> String {
         match self {
             Type::Void => "()".to_string(),
+            Type::Never => "!".to_string(),
             Type::Primitive(ty) => ty.to_string(),
             Type::StructRef(ty) => ty.to_string(),
             Type::ArrayOf(ty) => ty.as_raw(),
@@ -77,6 +80,7 @@ impl Display for Type {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         let data = match self {
             Type::Void => "()".to_string(),
+            Type::Never => "!".to_string(),
             Type::Primitive(ty) => ty.to_string(),
             Type::StructRef(ty) => ty.to_string(),
             Type::ArrayOf(ty) => ty.to_string(),

@@ -192,6 +192,6 @@ pub struct IfExpr {
     pub cond: Box<Expr>,
     pub r_paren: TokCtx,
     pub branch: Box<Stmt>,
-    pub else_tkn: Option<TokCtx>,
-    pub else_branch: Option<Box<Stmt>>,
+    pub else_tkn: TokCtx,
+    pub else_branch: Box<Stmt>,
 }

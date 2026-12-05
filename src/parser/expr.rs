@@ -119,12 +119,8 @@ impl<I: Iterator<Item = char>> Parser<I> {
 
                 let branch = self.parse_block_or_stmt()?;
 
-                let mut else_branch = None;
-                let mut else_tkn = None;
-                if self.check_next(Te![else])? {
-                    else_tkn = Some(self.unwrap_next()?.ctx);
-                    else_branch = Some(self.parse_block_or_stmt()?);
-                }
+                let else_tkn = self.expect_next(Te![else])?.ctx;
+                let else_branch = self.parse_block_or_stmt()?;
 
                 Expr::If(IfExpr {
                     if_tkn: next.ctx,

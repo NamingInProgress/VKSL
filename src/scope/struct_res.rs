@@ -283,9 +283,7 @@ fn handle_expr(expr: &mut PExpr, scope: &SharedScope) -> Result<()> {
         }
         PExpr::If(s) => {
             handle_stmt(&mut s.branch, scope)?;
-            if let Some(else_branch) = &mut s.else_branch {
-                handle_stmt(else_branch, scope)?;
-            }
+            handle_stmt(&mut s.else_branch, scope)?;
         }
         PExpr::This(_) | PExpr::Literal(_) | PExpr::Variable(_) => {
             //YOOO WE CAN SKIP NO WORK HERE

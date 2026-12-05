@@ -319,6 +319,7 @@ fn handle_type(ty: Type, scope: &SharedScope) -> parser::Result<Type> {
             Ok(Type::Tuple(t))
         }
         Type::Void => Ok(Type::Void),
+        Type::Never => unreachable!(),
     }
 }
 
@@ -458,9 +459,7 @@ fn handle_non_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<Expr
         Expr::If(mut s) => {
             s.cond = Box::new(handle_non_const_expr(*s.cond, scope)?);
             s.branch = Box::new(handle_stmt(*s.branch, scope)?);
-            if let Some(branch) = s.else_branch {
-                s.else_branch = Some(Box::new(handle_stmt(*branch, scope)?))
-            }
+            s.else_branch = Box::new(handle_stmt(*s.else_branch, scope)?);
             Ok(Expr::If(s))
         }
     }
@@ -1310,7 +1309,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             })
         },
         Operator::Or => {
-            let lit = single_type_binop!("||", (BoolLit), (BVec2, BVec3, BVec4), (), (a, b) => a && b)?;
+            let lit = single_type_binop!("||", (BoolLit), (BVec2, BVec3, BVec4), (), (a, b) => a || b)?;
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
@@ -1698,7 +1697,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             };
 
             // lets gooo tetrahedron operator ftw
-            let lit = Literal::BoolLit(((op == Operator::EqEq).yn(lit, !lit)));
+            let lit = Literal::BoolLit((op == Operator::EqEq).yn(lit, !lit));
 
             Ok(LitExpr {
                 ty: Some(lit.ty()),

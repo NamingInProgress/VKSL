@@ -99,6 +99,13 @@ pub enum ParseErrType {
     CompilerVersionAlpha,
     IfBranchReturnMismatch(Type, Type),
     MissingRequiredElse(Type),
+    IllegalConditionType(Type),
+    ReturnNotAllowed,
+    ReturnValueNotAllowed,
+    MismatchedReturnTypes(Type, Type),
+    ReturnValueRequired,
+    YieldNotAllowed,
+    MismatchedYieldTypes(&Type, Type),
 }
 
 impl ParseErrType {
@@ -312,6 +319,9 @@ impl ParseErrType {
             ParseErrType::MissingRequiredElse(true_type) => {
                 format!("If statement that returns `{true_type}` must have an else branch returning the same type")
             }
+            ParseErrType::IllegalConditionType(ty) => {
+                format!("Expected boolean type for condition but found `{ty}`")
+            }
             ParseErrType::CompilerVersionAlpha => {
                 "sad as it may be, the compiler is still in alpha and we do not support everything we should yet".to_string()
             }
@@ -386,6 +396,7 @@ impl ParseErrType {
             ParseErrType::InvalidUnaryOperatorType(_) => "illegal type for unary expression".to_string(),
             ParseErrType::IfBranchReturnMismatch(_, _) => "mismatched if return types".to_string(),
             ParseErrType::MissingRequiredElse(_) => "if missing required else branch".to_string(),
+            ParseErrType::IllegalConditionType(_) => "illegal condition type".to_string(),
             ParseErrType::CompilerVersionAlpha => "be excited for the update!".to_string(),
         }
     }

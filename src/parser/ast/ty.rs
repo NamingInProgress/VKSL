@@ -7,6 +7,8 @@ use itertools::Itertools;
 use mvutils_proc_macro::TryFromString;
 use std::fmt;
 use std::fmt::{Display, Formatter};
+use crate::parser::err::ParseErrType;
+use crate::scope::ast::Literal;
 
 #[derive(Clone, Debug)]
 pub enum Type {
