@@ -63,7 +63,8 @@ impl<I: Iterator<Item = char>> Parser<I> {
             Keyword::Input => self.parse_shader_input(false),
             Keyword::Provide => self.parse_shader_input(true),
             Keyword::Output => self.parse_shader_output(),
-            Keyword::Fn => self.parse_method_decl(),
+            // TODO: temporary probably? idk maybe this isnt possible so
+            Keyword::Fn if allow_include => self.parse_method_decl(),
             Keyword::Struct => self.parse_struct(DefaultRuleset::default()),
             Keyword::Uniform => self.parse_uniform_decl(),
             Keyword::PushConstants => self.parse_push_constants(),
@@ -86,7 +87,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
                 Err(self.token_err_with_hint(
                     ParseErrType::UnconstrainedUnexpectedToken(TokenType::Keyword(keyword)),
                     tk,
-                    format!("Keyword {keyword:?} not allowed here! Try reading the documentation.")
+                    format!("Keyword `{keyword}` not allowed here! Try reading the documentation.")
                 ))
             }
         }

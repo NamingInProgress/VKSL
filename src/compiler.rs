@@ -60,6 +60,9 @@ impl VkslCompiler {
         let global_scope = struct_res::handle_ast(&mut ast)?;
         let ast = name_res::conv_ast(ast, global_scope.clone())?;
         let const_evaled = const_eval::collapse_constants(ast, &global_scope)?;
+
+        // type eval
+
         for stmt in const_evaled {
             println!("{stmt:#?}");
         }

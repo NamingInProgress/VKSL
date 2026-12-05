@@ -93,7 +93,7 @@ pub fn make_fn(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast:
     }
 
     let block = conv_stmt(*stmt.block, &fn_scope)?;
-    let return_type = conv_type_opt(stmt.return_type, current_scope)?;
+    let return_type = conv_type_opt(stmt.return_type, current_scope)?.unwrap_or(Type::Void);
 
     let guard = current_scope.borrow_mut();
 

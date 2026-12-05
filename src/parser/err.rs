@@ -95,7 +95,10 @@ pub enum ParseErrType {
     MergeCannotDeduceType,
     MergeOutOfBounds,
     InvalidImplicitCast(Type, Type),
+    InvalidUnaryOperatorType(Type),
     CompilerVersionAlpha,
+    IfBranchReturnMismatch(Type, Type),
+    MissingRequiredElse(Type),
 }
 
 impl ParseErrType {
@@ -300,6 +303,15 @@ impl ParseErrType {
             ParseErrType::InvalidImplicitCast(a, b) => {
                 format!("Type `{a}` can not be implicitly cast to type `{b}`")
             }
+            ParseErrType::InvalidUnaryOperatorType(t) => {
+                format!("Type `{t}` does not support unary expressions")
+            }
+            ParseErrType::IfBranchReturnMismatch(true_type, false_type) => {
+                format!("If branch returns a `{true_type}`, but else branch returns a `{false_type}`")
+            }
+            ParseErrType::MissingRequiredElse(true_type) => {
+                format!("If statement that returns `{true_type}` must have an else branch returning the same type")
+            }
             ParseErrType::CompilerVersionAlpha => {
                 "sad as it may be, the compiler is still in alpha and we do not support everything we should yet".to_string()
             }
@@ -371,6 +383,9 @@ impl ParseErrType {
             ParseErrType::MergeCannotDeduceType => "unclear merge type".to_string(),
             ParseErrType::MergeOutOfBounds => "out of bounds merge".to_string(),
             ParseErrType::InvalidImplicitCast(_, _) => "invalid implicit cast".to_string(),
+            ParseErrType::InvalidUnaryOperatorType(_) => "illegal type for unary expression".to_string(),
+            ParseErrType::IfBranchReturnMismatch(_, _) => "mismatched if return types".to_string(),
+            ParseErrType::MissingRequiredElse(_) => "if missing required else branch".to_string(),
             ParseErrType::CompilerVersionAlpha => "be excited for the update!".to_string(),
         }
     }

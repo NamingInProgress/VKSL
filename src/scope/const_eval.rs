@@ -87,7 +87,7 @@ fn handle_stmt(stmt: Stmt, scope: &SharedScope) -> parser::Result<Stmt> {
                         field_sym.ty = handle_type(field_sym.ty.clone(), scope)?;
                     });
                 }
-                optional_ty!(sym, return_type, sub_scope);
+                sym.return_type = handle_type(sym.return_type.clone(), sub_scope)?;
             });
 
             s.block = Box::new(handle_stmt(*s.block, scope)?);
@@ -188,7 +188,8 @@ fn handle_stmt(stmt: Stmt, scope: &SharedScope) -> parser::Result<Stmt> {
                                 field_sym.ty = handle_type(field_sym.ty.clone(), sub_scope)?;
                             });
                         }
-                        optional_ty!(sym, return_type, sub_scope);
+
+                        sym.return_type = handle_type(sym.return_type.clone(), sub_scope)?;
 
                         meth_body.block = Box::new(handle_stmt(*meth_body.block, scope)?);
                         new_methods.push(meth_body);
@@ -296,9 +297,8 @@ fn handle_type(ty: Type, scope: &SharedScope) -> parser::Result<Type> {
                                 field_sym.ty = handle_type(field_sym.ty.clone(), sub_scope)?;
                             });
                         }
-                        if let Some(ty) = sym.return_type.take() {
-                            sym.return_type = Some(handle_type(ty, sub_scope)?);
-                        }
+                        sym.return_type = handle_type(sym.return_type.clone(), sub_scope)?;
+
 
                         meth_body.block = Box::new(handle_stmt(*meth_body.block, scope)?);
                         new_methods.push(meth_body);
@@ -319,7 +319,7 @@ fn handle_type(ty: Type, scope: &SharedScope) -> parser::Result<Type> {
             t.types = new_types;
             Ok(Type::Tuple(t))
         }
-        Type::Unknown => Ok(Type::Unknown),
+        Type::Void => Ok(Type::Void),
     }
 }
 
@@ -826,7 +826,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
                 args.push(value.lit);
             }
 
-            let ty = ty.unwrap_or(Type::Unknown);
+            let ty = ty.unwrap_or(Type::Void);
             let ty = Type::ArrayOf(ArrayType {
                 component: Box::new(ty),
                 brack1_tkn: TokCtx::empty(),

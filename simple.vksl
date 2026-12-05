@@ -1,6 +1,7 @@
 // this is legit just a fucking stress test of the compiler
 #include <test2.vksl>
 #include "test.vksl"
+#include "matrices.vksl"
 
 const PI': f32 = log2(PI);
 const FOUR_PIS: vec4 = vec4(TWO_PIS);
@@ -68,7 +69,7 @@ struct Test {
 }
 
 fn add_overflow(a: int b: int) -> int {
-    a + b;
+    fn a() {}
 }
 
 let mutable: Test;

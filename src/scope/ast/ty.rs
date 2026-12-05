@@ -21,8 +21,8 @@ pub enum CastTarget {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Type {
-    // ONLY used for 0 length array at initialization
-    Unknown,
+    // ONLY used for 0 length array at initialization + void function return type
+    Void,
     Primitive(PrimitiveRef),
     ArrayOf(ArrayType),
     StructRef(StructRef),
@@ -51,7 +51,7 @@ impl From<PrimitivePrimitiveType> for Type {
 impl Type {
     pub fn as_raw(&self) -> String {
         match self {
-            Type::Unknown => "()".to_string(),
+            Type::Void => "()".to_string(),
             Type::Primitive(ty) => ty.to_string(),
             Type::StructRef(ty) => ty.to_string(),
             Type::ArrayOf(ty) => ty.as_raw(),
@@ -76,7 +76,7 @@ impl Type {
 impl Display for Type {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         let data = match self {
-            Type::Unknown => "()".to_string(),
+            Type::Void => "()".to_string(),
             Type::Primitive(ty) => ty.to_string(),
             Type::StructRef(ty) => ty.to_string(),
             Type::ArrayOf(ty) => ty.to_string(),
@@ -126,7 +126,7 @@ impl PartialEq for ArrayType {
         if let Some(this_size) = self.evaluated && let Some(other_size) = other.evaluated {
             if this_size == other_size {
                 if this_size == 0 {
-                    &*self.component == &Type::Unknown || &*other.component == &Type::Unknown || self.component == other.component
+                    &*self.component == &Type::Void || &*other.component == &Type::Void || self.component == other.component
                 } else {
                     self.component == other.component
                 }
