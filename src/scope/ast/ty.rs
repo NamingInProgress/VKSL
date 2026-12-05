@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::fmt::{Display, Formatter, Write};
 use std::rc::Rc;
 use itertools::Itertools;
+use crate::parser::ast::PrimitivePrimitiveType;
 use crate::parser::ast::ty::PrimitiveType;
 use crate::scope::ast::expr::Expr;
 use crate::scope::ast::stmt::MethodDeclStmt;
@@ -38,6 +39,15 @@ impl From<PrimitiveType> for Type {
     }
 }
 
+impl From<PrimitivePrimitiveType> for Type {
+    fn from(value: PrimitivePrimitiveType) -> Self {
+        Type::Primitive(PrimitiveRef {
+            ty: value.into(),
+            tkn: TokCtx::empty(),
+        })
+    }
+}
+
 impl Type {
     pub fn as_raw(&self) -> String {
         match self {
@@ -56,7 +66,7 @@ impl Type {
             PrimitiveType::F32 => Some(CastTarget::F32),
             PrimitiveType::F64 => Some(CastTarget::F64),
             PrimitiveType::Int => Some(CastTarget::Int),
-            PrimitiveType::Uint => Some(CastTarget::Uint),
+            PrimitiveType::UInt => Some(CastTarget::Uint),
             PrimitiveType::Bool => Some(CastTarget::Bool),
             _ => None
         }

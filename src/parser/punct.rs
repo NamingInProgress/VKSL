@@ -69,8 +69,8 @@ where
             self.next_sep = Some(ctx);
         }
         if let Some(Token { ty, ctx }) = self.parser.peek_token()? && ty == self.stop {
-            if !self.allow_trailing && self.next_sep.is_some() {
-                let hint = format!("trailing `{:?}` found, but this is actually illegal in this context, consider removing the `{:?}`", self.separator, self.separator);
+            if !self.allow_trailing && let Some(ctx) = self.next_sep.take() {
+                let hint = format!("trailing `{}` found, but this is actually illegal in this context, consider removing the `{}`", self.separator, self.separator);
                 let e = self.parser.token_err_with_hint(ParseErrType::IllegalTrailingSeparator, ctx, hint);
                 return Err(e);
             }

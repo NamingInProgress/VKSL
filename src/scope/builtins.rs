@@ -3,6 +3,8 @@ use crate::scope::const_eval::{__inner_map2, __inner_map3};
 use itertools::Itertools;
 use mvutils::utils::TetrahedronOp;
 use mvutils_proc_macro::TryFromString;
+use crate::parser::ast::PrimitivePrimitiveType;
+use crate::parser::err::ParseErrType;
 
 #[derive(Copy, Clone, Debug, PartialEq, TryFromString)]
 pub enum BuiltinFn {
@@ -854,7 +856,13 @@ pub enum BuiltinFnError {
     NotImplemented,
     IllegalParams,
     IllegalParamCount,
+    Other(ParseErrType)
 }
+
+fn __bfnerr(value: ParseErrType) -> BuiltinFnError {
+    BuiltinFnError::Other(value)
+}
+
 
 impl BuiltinFn {
     #[allow(unreachable_patterns)]
@@ -866,6 +874,11 @@ impl BuiltinFn {
                         $(
                             ($($enum_variant:ident($name:ident)),*) => $output:ident($($init:expr),*)
                         ),*$(,)?
+                        $(;
+                            $(
+                                $matcharm:tt => $code:block
+                            )*
+                        )?
                     }
                 )*
             } => {
@@ -875,8 +888,12 @@ impl BuiltinFn {
                             match ($(params[$arg].clone()),*) {
                                 $(
                                     #[allow(unused_parens)]
-                                    ($(Literal::$enum_variant($name)),*) => Ok(Literal::$output([$($init),*]))
-                                ),*,
+                                    ($(Literal::$enum_variant($name)),*) => Ok(Literal::$output([$($init),*])),
+                                )*
+                                 $($(
+                                    #[allow(unused_parens)]
+                                    $matcharm => Ok($code),
+                                )*)?
                                 _ => Err(BuiltinFnError::IllegalParams),
                             }
                         }
@@ -887,12 +904,70 @@ impl BuiltinFn {
         }
 
         macro_rules! constructor_t4 {
-            ($t1:ident, $t2:ident, $t3:ident, $t4:ident) => {
+            ($t1:ident, $t2:ident, $t3:ident, $t4:ident, $prim:ident) => {
                 constructor! {
                     1(0) => {
                         ($t4(a)) => $t4(a[0], a[1], a[2], a[3]),
+                        ($t2(a)) => $t4(a[0], a[1], a[0], a[1]);
+                        (a) => {
+                            let Literal::$t1(a) = Literal::try_cast_single(a, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            Literal::$t4([a, a, a, a])
+                        }
+                    }
+                    2(0, 1) => {
+                        ($t2(a), $t2(b)) => $t4(a[0], a[1], b[0], b[1]);
+                        (Literal::$t3(a), b) => {
+                            let Literal::$t1(b) = Literal::try_cast_single(b, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            Literal::$t4([a[0], a[1], a[2], b])
+                        }
+                        (a, Literal::$t3(b)) => {
+                            let Literal::$t1(a) = Literal::try_cast_single(a, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            Literal::$t4([a, b[0], b[1], b[2]])
+                        }
+                    }
+                    3(0, 1, 2) => {
+                        ;
+                        (Literal::$t2(a), b, c) => {
+                            let Literal::$t1(b) = Literal::try_cast_single(b, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            let Literal::$t1(c) = Literal::try_cast_single(c, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            Literal::$t4([a[0], a[1], b, c])
+                        }
+                        (a, Literal::$t2(b), c) => {
+                            let Literal::$t1(a) = Literal::try_cast_single(a, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            let Literal::$t1(c) = Literal::try_cast_single(c, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            Literal::$t4([a, b[0], b[1], c])
+                        }
+                        (a, b, Literal::$t2(c)) => {
+                            let Literal::$t1(a) = Literal::try_cast_single(a, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            let Literal::$t1(b) = Literal::try_cast_single(b, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            Literal::$t4([a, b, c[0], c[1]])
+                        }
+                    }
+                    4(0, 1, 2, 3) => {
+                        ;
+                        (a, b, c, d) => {
+                            let Literal::$t1(a) = Literal::try_cast_single(a, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            let Literal::$t1(b) = Literal::try_cast_single(b, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            let Literal::$t1(c) = Literal::try_cast_single(c, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            let Literal::$t1(d) = Literal::try_cast_single(d, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            Literal::$t4([a, b, c, d])
+                        }
+                    }
+                }
+            };
+        }
+
+        macro_rules! constructor_t4_mat {
+            ($t1:ident, $t2:ident, $t3:ident, $t4:ident, $elem:ident, $prim:ident, $size:literal) => {
+                 constructor! {
+                    1(0) => {
+                        ($t4(a)) => $t4(a[0], a[1], a[2], a[3]),
                         ($t2(a)) => $t4(a[0], a[1], a[0], a[1]),
-                        ($t1(a)) => $t4(a, a, a, a),
+                        ($t1(a)) => $t4(a, a, a, a);
+                        (a) => {
+                            let Literal::$elem(a) = Literal::try_cast_single(a, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            Literal::$t4([[a; $size], [a; $size], [a; $size], [a; $size]])
+                        }
                     }
                     2(0, 1) => {
                         ($t3(a), $t1(b)) => $t4(a[0], a[1], a[2], b),
@@ -912,11 +987,49 @@ impl BuiltinFn {
         }
 
         macro_rules! constructor_t3 {
-            ($t1:ident, $t2:ident, $t3:ident) => {
+            ($t1:ident, $t2:ident, $t3:ident, $prim:ident) => {
+                constructor! {
+                    1(0) => {
+                        ($t3(a)) => $t3(a[0], a[1], a[2]);
+                        (a) => {
+                            let Literal::$t1(a) = Literal::try_cast_single(a, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            Literal::$t3([a, a, a])
+                        }
+                    }
+                    2(0, 1) => {
+                        ;
+                        (Literal::$t2(a), b) => {
+                            let Literal::$t1(b) = Literal::try_cast_single(b, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            Literal::$t3([a[0], a[1], b])
+                        }
+                        (a, Literal::$t2(b)) => {
+                            let Literal::$t1(a) = Literal::try_cast_single(a, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            Literal::$t3([a, b[0], b[1]])
+                        }
+                    }
+                    3(0, 1, 2) => {
+                        ;
+                        (a, b, c) => {
+                            let Literal::$t1(a) = Literal::try_cast_single(a, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            let Literal::$t1(b) = Literal::try_cast_single(b, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            let Literal::$t1(c) = Literal::try_cast_single(c, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            Literal::$t3([a, b, c])
+                        }
+                    }
+                }
+            };
+        }
+
+        macro_rules! constructor_t3_mat {
+            ($t1:ident, $t2:ident, $t3:ident, $elem:ident, $prim:ident, $size:literal) => {
                 constructor! {
                     1(0) => {
                         ($t3(a)) => $t3(a[0], a[1], a[2]),
-                        ($t1(a)) => $t3(a, a, a),
+                        ($t1(a)) => $t3(a, a, a),;
+                        (a) => {
+                            let Literal::$elem(a) = Literal::try_cast_single(a, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            Literal::$t3([[a; $size], [a; $size], [a; $size]])
+                        }
                     }
                     2(0, 1) => {
                         ($t2(a), $t1(b)) => $t3(a[0], a[1], b),
@@ -930,11 +1043,37 @@ impl BuiltinFn {
         }
 
         macro_rules! constructor_t2 {
-            ($t1:ident, $t2:ident) => {
+            ($t1:ident, $t2:ident, $prim:ident) => {
+                constructor! {
+                    1(0) => {
+                        ($t2(a)) => $t2(a[0], a[1]);
+                        (a) => {
+                            let Literal::$t1(a) = Literal::try_cast_single(a, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            Literal::$t2([a, a])
+                        }
+                    }
+                    2(0, 1) => {
+                        ;
+                        (a, b) => {
+                            let Literal::$t1(a) = Literal::try_cast_single(a, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            let Literal::$t1(b) = Literal::try_cast_single(b, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            Literal::$t2([a, b])
+                        }
+                    }
+                }
+            };
+        }
+
+        macro_rules! constructor_t2_mat {
+            ($t1:ident, $t2:ident, $elem:ident, $prim:ident, $size:literal) => {
                 constructor! {
                     1(0) => {
                         ($t2(a)) => $t2(a[0], a[1]),
-                        ($t1(a)) => $t2(a, a),
+                        ($t1(a)) => $t2(a, a);
+                        (a) => {
+                            let Literal::$elem(a) = Literal::try_cast_single(a, PrimitivePrimitiveType::$prim).map_err(__bfnerr)? else { unreachable!() };
+                            Literal::$t2([[a; $size], [a; $size]])
+                        }
                     }
                     2(0, 1) => {
                         ($t1(a), $t1(b)) => $t2(a, b),
@@ -944,7 +1083,7 @@ impl BuiltinFn {
         }
 
         macro_rules! constructor_t1 {
-            ($t1:ident) => {
+            ($t1:ident, $prim:ident) => {
                 match params.len() {
                     1 => {
                         match params[0] {
@@ -1154,73 +1293,74 @@ impl BuiltinFn {
             };
         }
 
+        //TODO: figure out implicit casting for everything else
         match self {
             // region Primitive
-            BuiltinFn::F32 => constructor_t1!(FloatLit),
-            BuiltinFn::Int => constructor_t1!(IntLit),
-            BuiltinFn::Bool => constructor_t1!(BoolLit),
-            BuiltinFn::F64 => constructor_t1!(DoubleLit),
-            BuiltinFn::Uint => constructor_t1!(UIntLit),
+            BuiltinFn::F32 => constructor_t1!(FloatLit, F32),
+            BuiltinFn::Int => constructor_t1!(IntLit, Int),
+            BuiltinFn::Bool => constructor_t1!(BoolLit, Bool),
+            BuiltinFn::F64 => constructor_t1!(DoubleLit, F64),
+            BuiltinFn::Uint => constructor_t1!(UIntLit, UInt),
             // endregion
 
             // region Vectors
             // region Vec2
-            BuiltinFn::Vec2 => constructor_t2!(FloatLit, Vec2),
-            BuiltinFn::IVec2 => constructor_t2!(IntLit, IVec2),
-            BuiltinFn::BVec2 => constructor_t2!(BoolLit, BVec2),
-            BuiltinFn::DVec2 => constructor_t2!(DoubleLit, DVec2),
-            BuiltinFn::UVec2 => constructor_t2!(UIntLit, UVec2),
+            BuiltinFn::Vec2 => constructor_t2!(FloatLit, Vec2, F32),
+            BuiltinFn::IVec2 => constructor_t2!(IntLit, IVec2, Int),
+            BuiltinFn::BVec2 => constructor_t2!(BoolLit, BVec2, Bool),
+            BuiltinFn::DVec2 => constructor_t2!(DoubleLit, DVec2, F64),
+            BuiltinFn::UVec2 => constructor_t2!(UIntLit, UVec2, UInt),
             // endregion
 
             // region Vec3
-            BuiltinFn::Vec3 => constructor_t3!(FloatLit, Vec2, Vec3),
-            BuiltinFn::IVec3 => constructor_t3!(IntLit, IVec2, IVec3),
-            BuiltinFn::BVec3 => constructor_t3!(BoolLit, BVec2, BVec3),
-            BuiltinFn::DVec3 => constructor_t3!(DoubleLit, DVec2, DVec3),
-            BuiltinFn::UVec3 => constructor_t3!(UIntLit, UVec2, UVec3),
+            BuiltinFn::Vec3 => constructor_t3!(FloatLit, Vec2, Vec3, F32),
+            BuiltinFn::IVec3 => constructor_t3!(IntLit, IVec2, IVec3, Int),
+            BuiltinFn::BVec3 => constructor_t3!(BoolLit, BVec2, BVec3, Bool),
+            BuiltinFn::DVec3 => constructor_t3!(DoubleLit, DVec2, DVec3, F64),
+            BuiltinFn::UVec3 => constructor_t3!(UIntLit, UVec2, UVec3, UInt),
             // endregion
 
             // region Vec4
-            BuiltinFn::Vec4 => constructor_t4!(FloatLit, Vec2, Vec3, Vec4),
-            BuiltinFn::IVec4 => constructor_t4!(IntLit, IVec2, IVec3, IVec4),
-            BuiltinFn::BVec4 => constructor_t4!(BoolLit, BVec2, BVec3, BVec4),
-            BuiltinFn::DVec4 => constructor_t4!(DoubleLit, DVec2, DVec3, DVec4),
-            BuiltinFn::UVec4 => constructor_t4!(UIntLit, UVec2, UVec3, UVec4),
+            BuiltinFn::Vec4 => constructor_t4!(FloatLit, Vec2, Vec3, Vec4, F32),
+            BuiltinFn::IVec4 => constructor_t4!(IntLit, IVec2, IVec3, IVec4, Int),
+            BuiltinFn::BVec4 => constructor_t4!(BoolLit, BVec2, BVec3, BVec4, Bool),
+            BuiltinFn::DVec4 => constructor_t4!(DoubleLit, DVec2, DVec3, DVec4, F64),
+            BuiltinFn::UVec4 => constructor_t4!(UIntLit, UVec2, UVec3, UVec4, UInt),
             // endregion
             // endregion
 
             // region Matrices
             // region Mat2
-            BuiltinFn::Mat2 | BuiltinFn::Mat2x2 => constructor_t2!(Vec2, Mat2),
-            BuiltinFn::DMat2 | BuiltinFn::DMat2x2 => constructor_t2!(DVec2, DMat2),
+            BuiltinFn::Mat2 | BuiltinFn::Mat2x2 => constructor_t2_mat!(Vec2, Mat2, FloatLit, F32, 2),
+            BuiltinFn::DMat2 | BuiltinFn::DMat2x2 => constructor_t2_mat!(DVec2, DMat2, DoubleLit, F64, 2),
 
-            BuiltinFn::Mat2x3 => constructor_t3!(Vec2, Mat2, Mat2x3),
-            BuiltinFn::DMat2x3 => constructor_t3!(DVec2, DMat2, DMat2x3),
+            BuiltinFn::Mat2x3 => constructor_t3_mat!(Vec2, Mat2, Mat2x3, FloatLit, F32, 2),
+            BuiltinFn::DMat2x3 => constructor_t3_mat!(DVec2, DMat2, DMat2x3, DoubleLit, F64, 2),
 
-            BuiltinFn::Mat2x4 => constructor_t4!(Vec2, Mat2, Mat2x3, Mat2x4),
-            BuiltinFn::DMat2x4 => constructor_t4!(DVec2, DMat2, DMat2x3, DMat2x4),
+            BuiltinFn::Mat2x4 => constructor_t4_mat!(Vec2, Mat2, Mat2x3, Mat2x4, FloatLit, F32, 2),
+            BuiltinFn::DMat2x4 => constructor_t4_mat!(DVec2, DMat2, DMat2x3, DMat2x4, DoubleLit, F64, 2),
             // endregion
 
             // region Mat3
-            BuiltinFn::Mat3 | BuiltinFn::Mat3x3 => constructor_t3!(Vec3, Mat3x2, Mat3),
-            BuiltinFn::DMat3 | BuiltinFn::DMat3x3 => constructor_t3!(DVec3, DMat3x2, DMat3),
+            BuiltinFn::Mat3 | BuiltinFn::Mat3x3 => constructor_t3_mat!(Vec3, Mat3x2, Mat3, FloatLit, F32, 3),
+            BuiltinFn::DMat3 | BuiltinFn::DMat3x3 => constructor_t3_mat!(DVec3, DMat3x2, DMat3, DoubleLit, F64, 3),
 
-            BuiltinFn::Mat3x2 => constructor_t2!(Vec3, Mat3x2),
-            BuiltinFn::DMat3x2 => constructor_t2!(DVec3, DMat3x2),
+            BuiltinFn::Mat3x2 => constructor_t2_mat!(Vec3, Mat3x2, FloatLit, F32, 3),
+            BuiltinFn::DMat3x2 => constructor_t2_mat!(DVec3, DMat3x2, DoubleLit, F64, 3),
 
-            BuiltinFn::Mat3x4 => constructor_t4!(Vec3, Mat3x2, Mat3, Mat3x4),
-            BuiltinFn::DMat3x4 => constructor_t4!(DVec3, DMat3x2, DMat3, DMat3x4),
+            BuiltinFn::Mat3x4 => constructor_t4_mat!(Vec3, Mat3x2, Mat3, Mat3x4, FloatLit, F32, 3),
+            BuiltinFn::DMat3x4 => constructor_t4_mat!(DVec3, DMat3x2, DMat3, DMat3x4, DoubleLit, F64, 3),
             // endregion
 
             // region Mat4
-            BuiltinFn::Mat4 | BuiltinFn::Mat4x4 => constructor_t4!(Vec4, Mat4x2, Mat4x3, Mat4),
-            BuiltinFn::DMat4 | BuiltinFn::DMat4x4 => constructor_t4!(DVec4, DMat4x2, DMat4x3, DMat4),
+            BuiltinFn::Mat4 | BuiltinFn::Mat4x4 => constructor_t4_mat!(Vec4, Mat4x2, Mat4x3, Mat4, FloatLit, F32, 4),
+            BuiltinFn::DMat4 | BuiltinFn::DMat4x4 => constructor_t4_mat!(DVec4, DMat4x2, DMat4x3, DMat4, DoubleLit, F64, 4),
 
-            BuiltinFn::Mat4x2 => constructor_t2!(Vec4, Mat4x2),
-            BuiltinFn::DMat4x2 => constructor_t2!(DVec4, DMat4x2),
+            BuiltinFn::Mat4x2 => constructor_t2_mat!(Vec4, Mat4x2, FloatLit, F32, 4),
+            BuiltinFn::DMat4x2 => constructor_t2_mat!(DVec4, DMat4x2, DoubleLit, F64, 4),
 
-            BuiltinFn::Mat4x3 => constructor_t3!(Vec4, Mat4x2, Mat4x3),
-            BuiltinFn::DMat4x3 => constructor_t3!(DVec4, DMat4x2, DMat4x3),
+            BuiltinFn::Mat4x3 => constructor_t3_mat!(Vec4, Mat4x2, Mat4x3, FloatLit, F32, 4),
+            BuiltinFn::DMat4x3 => constructor_t3_mat!(DVec4, DMat4x2, DMat4x3, DoubleLit, F64, 4),
             // endregion
             // endregion
 

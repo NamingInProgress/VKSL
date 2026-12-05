@@ -6,9 +6,9 @@ use crate::parser::Parser;
 use crate::token::{Keyword, Operator, TokenType};
 use crate::{parser, Te, T, critical_error};
 use mvutils::enum_val;
-use crate::parser::ast::{ArrayType, IncludeFlavour, IncludeStmt};
-use crate::parser::err::{ParseErr, ParseErrType};
-use crate::parser::types::{DefaultRuleset, ALLOWS_DEFAULT_TYPES};
+use crate::parser::ast::{IncludeFlavour, IncludeStmt};
+use crate::parser::err::{ParseErrType};
+use crate::parser::types::{DefaultRuleset};
 
 impl<I: Iterator<Item = char>> Parser<I> {
     pub fn parse_stmt(&mut self, allow_include: bool) -> parser::Result<Stmt> {

@@ -131,7 +131,7 @@ pub enum PrimitivePrimitiveType {
     F32,
     F64,
     Int,
-    Uint,
+    UInt,
     Bool,
 }
 
@@ -144,7 +144,7 @@ pub enum PrimitiveType {
     #[casing(Lower)]
     Int,
     #[casing(Lower)]
-    Uint,
+    UInt,
     #[casing(Lower)]
     Bool,
     #[casing(Lower)]
@@ -221,7 +221,7 @@ impl Display for PrimitiveType {
             Self::F32 => "f32",
             Self::F64 => "f64",
             Self::Int => "int",
-            Self::Uint => "uint",
+            Self::UInt => "uint",
             Self::Bool => "bool",
             Self::Vec2 => "vec2",
             Self::Vec3 => "vec3",
@@ -258,5 +258,17 @@ impl Display for PrimitiveType {
             Self::DMat4x3 => "dmat4x3",
         };
         f.write_str(data)
+    }
+}
+
+impl From<PrimitivePrimitiveType> for PrimitiveType {
+    fn from(value: PrimitivePrimitiveType) -> Self {
+        match (value) {
+            PrimitivePrimitiveType::F32 => PrimitiveType::F32,
+            PrimitivePrimitiveType::F64 => PrimitiveType::F64,
+            PrimitivePrimitiveType::Int => PrimitiveType::Int,
+            PrimitivePrimitiveType::UInt => PrimitiveType::UInt,
+            PrimitivePrimitiveType::Bool => PrimitiveType::Bool,
+        }
     }
 }

@@ -44,6 +44,7 @@ pub trait ITokenHolder {
     fn merge_and_full(&self) -> TokCtx;
 }
 
+// Matrices are Column x Row, the inner array is the number of columns.
 #[derive(Clone, Debug)]
 pub enum Literal {
     BoolLit(bool),
@@ -180,7 +181,7 @@ impl Literal {
         match self {
             Literal::BoolLit(_) => PrimitiveType::Bool.into(),
             Literal::IntLit(_) => PrimitiveType::Int.into(),
-            Literal::UIntLit(_) => PrimitiveType::Uint.into(),
+            Literal::UIntLit(_) => PrimitiveType::UInt.into(),
             Literal::FloatLit(_) => PrimitiveType::F32.into(),
             Literal::DoubleLit(_) => PrimitiveType::F64.into(),
 
@@ -382,7 +383,7 @@ impl Literal {
         match self {
             Literal::BoolLit(_) | Literal::BVec2(_) | Literal::BVec3(_) | Literal::BVec4(_) => Some(PrimitivePrimitiveType::Bool),
             Literal::IntLit(_) | Literal::IVec2(_) | Literal::IVec3(_) | Literal::IVec4(_) => Some(PrimitivePrimitiveType::Int),
-            Literal::UIntLit(_) | Literal::UVec2(_) | Literal::UVec3(_) | Literal::UVec4(_) => Some(PrimitivePrimitiveType::Uint),
+            Literal::UIntLit(_) | Literal::UVec2(_) | Literal::UVec3(_) | Literal::UVec4(_) => Some(PrimitivePrimitiveType::UInt),
             Literal::FloatLit(_) | Literal::Vec2(_) | Literal::Vec3(_) | Literal::Vec4(_) |
             Literal::Mat2(_) | Literal::Mat3(_) | Literal::Mat4(_) | Literal::Mat2x3(_) |
             Literal::Mat2x4(_) | Literal::Mat3x2(_) | Literal::Mat3x4(_) | Literal::Mat4x2(_) |
@@ -402,6 +403,27 @@ impl Literal {
             Literal::Mat3x2(_) | Literal::DMat3x2(_) | Literal::Mat3x4(_) | Literal::DMat3x4(_) |
             Literal::Mat4x2(_) | Literal::DMat4x2(_) | Literal::Mat4x3(_) | Literal::DMat4x3(_) => true,
             _ => false,
+        }
+    }
+
+    pub fn try_cast_single(value: Literal, ty: PrimitivePrimitiveType) -> Result<Literal, ParseErrType> {
+        let Some(l_ppt) = value.primitive_ty() else {
+            return Err(ParseErrType::InvalidImplicitCast(value.ty(), ty.into()))
+        };
+
+        if l_ppt == ty {
+            return Ok(value);
+        };
+
+        match (value, ty) {
+            (Literal::IntLit(a), PrimitivePrimitiveType::F32) => Ok(Literal::FloatLit(a as f32)),
+            (Literal::UIntLit(a), PrimitivePrimitiveType::F32) => Ok(Literal::FloatLit(a as f32)),
+            (Literal::FloatLit(a), PrimitivePrimitiveType::F64) => Ok(Literal::DoubleLit(a as f64)),
+
+            // Statistically less probable
+            (Literal::IntLit(a), PrimitivePrimitiveType::F64) => Ok(Literal::DoubleLit(a as f64)),
+            (Literal::UIntLit(a), PrimitivePrimitiveType::F64) => Ok(Literal::DoubleLit(a as f64)),
+            (l, r) => Err(ParseErrType::InvalidImplicitCast(l.ty(), r.into()))
         }
     }
 
@@ -425,7 +447,7 @@ impl Literal {
             _ => {}
         }
 
-        // Statistically even less probably
+        // Statistically even less probable
         match (&left, r_ppt) {
             (Literal::IntLit(a), PrimitivePrimitiveType::F32) => return Ok((Literal::FloatLit(*a as f32), right)),
             (Literal::UIntLit(a), PrimitivePrimitiveType::F32) => return Ok((Literal::FloatLit(*a as f32), right)),

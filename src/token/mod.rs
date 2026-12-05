@@ -318,6 +318,7 @@ impl TokCtx {
             let pre_hist = hist_iter.next();
 
             let tok_len = self.end_pos - self.start_pos + 1;
+            // TODO: this fucks itself when emoji characters take more than one character
             let pad_len = hist_main.chars().count() - (tok_len as usize).min(hist_main.chars().count());
             let padding = create_pad(pad_len);
 

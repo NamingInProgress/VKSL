@@ -11,9 +11,8 @@ use crate::{critical_error, parser, symbol};
 use mvutils::enum_val_ref_mut;
 use std::collections::{HashMap, HashSet};
 use itertools::Itertools;
+use mvutils::utils::TetrahedronOp;
 use num_traits::PrimInt;
-use paste::paste;
-use crate::parser::err::ParseErrType::InvalidBinaryOperationForTypes;
 use crate::scope::builtins::BuiltinFnError;
 
 pub fn __inner_map2<const N: usize, T, U, R, F: Fn(T, U) -> R>(a: [T; N], b: [U; N], f: F) -> [R; N] {
@@ -506,6 +505,13 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
                 Err(BuiltinFnError::NotImplemented) => {
                     return Err(ParseErr {
                         ty: ParseErrType::CompilerVersionAlpha,
+                        ctx: f.name_tkn,
+                        hint: None,
+                    })
+                }
+                Err(BuiltinFnError::Other(a)) => {
+                    return Err(ParseErr {
+                        ty: a,
                         ctx: f.name_tkn,
                         hint: None,
                     })
@@ -1070,47 +1076,29 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
         };
     }
 
-    // TODO: refactor lmao
     macro_rules! single_type_binop_to_bool {
         (
-            $op:literal,
             ($($t1:ident),*),
-            ($($t2:ident),*),
-            ($($t3:ident),*),
             ($name1:ident, $name2:ident) => $expr:expr,
-            $(($(
-               $ty1:ident($($tt1:tt)*), $ty2:ident($($tt2:tt)*) => $code1:block
-            )*))?
-            $({$(
-                $ty:ident { $($tt3:tt)* } { $($tt4:tt)* } => $code:block
-            )*})?
-            $mergeop:ident
-        ) => {
-            match (lhs.lit, rhs.lit) {
+        ) => {{
+            let (l, r) = Literal::try_cast(lhs.lit, rhs.lit).map_err(|t| ParseErr {
+                ty: t,
+                hint: Some("Try using types that can be implicitly cast".to_string()),
+                ctx: ctx.clone()
+            })?;
+            match (l, r) {
                 $(
                     (Literal::$t1($name1), Literal::$t1($name2)) => Ok(Literal::BoolLit($expr)),
                 )*
-                $(
-                    (Literal::$t2(a), Literal::$t2(b)) => Ok(Literal::BoolLit(__inner_map2(a, b, |$name1, $name2| $expr).iter().$mergeop(identity_copy))),
-                )*
-                $(
-                    (Literal::$t3(a), Literal::$t3(b)) => Ok(Literal::BoolLit(__inner_map2(a, b, |a, b| __inner_map2(a, b, |$name1, $name2| $expr).iter().$mergeop(identity_copy)).iter().$mergeop(identity_copy))),
-                )*
-                $($(
-                    (Literal::$ty1($($tt1)*), Literal::$ty2($($tt2)*)) => Ok(Literal::BoolLit($code1)),
-                )*)?
-                $($(
-                    (Literal::$ty { $($tt3)* }, Literal::$ty { $($tt4)* }) => Ok(Literal::BoolLit($code)),
-                )*)?
                 (a, b) => {
                     Err(ParseErr {
                         ty: ParseErrType::InvalidBinaryOperationForTypes(a.ty(), b.ty(), op),
-                        hint: Some(format!("Try removing the {} operator: `{}`", lhs.lit_tkn, $op)),
+                        hint: Some(format!("Try removing the {} operator: `{}`", lhs.lit_tkn, op)),
                         ctx,
                     })
                 }
             }
-        };
+        }};
     }
 
     macro_rules! shift_type_pattern_binop {
@@ -1155,7 +1143,6 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             ($(($tmb:ident, $tm:ident)),*)
         ) => {
             match (lhs.lit, rhs.lit) {
-
                 $(
                     (Literal::$ts($a), Literal::$tsa($b)) => {
                         if $b < 0 {
@@ -1458,12 +1445,16 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
                 })
             }
 
+            let lhs_ty = lhs.lit.ty();
+            let rhs_ty = rhs.lit.ty();
+
             macro_rules! matrix_scalar_multiplication {
                 (
+                    $lhs:ident, $rhs:ident,
                     ($($scalar:ident),* $(,)?),
                     ($($mat:ident),* $(,)?)
                 ) => {{
-                    let (l, r) = Literal::try_cast(lhs.lit, rhs.lit)
+                    let (l, r) = Literal::try_cast($lhs, $rhs)
                         .map_err(|t| ParseErr {
                             ty: t,
                             hint: Some("Try using types that can be implicitly cast".to_string()),
@@ -1483,9 +1474,110 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
                 }};
             }
 
-            
+            macro_rules! matrix_matrix_multiplication {
+                (
+                    $(
+                        ($lhs:ident, $rhs:ident, $lr:literal, $n:literal, $rc:literal, $out:ident)
+                    ),*$(,)?
+                ) => {
+                    match (lhs.lit, rhs.lit) {
+                        $(
+                            (Literal::$lhs(l), Literal::$rhs(r)) => {
+                                let mut result = [[0.0; $rc]; $lr];
+                                for row in 0..$lr {
+                                    for col in 0..$rc {
+                                        for idx in 0..$n {
+                                            result[row][col] += l[row][idx] * r[idx][col];
+                                        }
+                                    }
+                                }
+                                Some(Ok(Literal::$out(result)))
+                            }
+                        )*
+                        _ => None
+                    }
+                };
+            }
 
-            todo!();
+            macro_rules! matrix_vector_multiplication {
+                (
+                    $(
+                        ($lhs_vec:ident, $rhs_mat:ident, $n1:literal, $rc:literal, $out1:ident)
+                    ),*;
+
+                    $(
+                        ($lhs_mat:ident, $rhs_vec:ident, $lr:literal, $n2:literal, $out2:ident)
+                    ),*;
+
+                    ($lhs:ident, $rhs:ident) => $code:block
+                ) => {
+                    match (lhs.lit, rhs.lit) {
+                        $(
+                            (Literal::$lhs_vec(l), Literal::$rhs_mat(r)) => {
+                                let mut result = [0.0; $rc];
+                                for col in 0..$rc {
+                                    for idx in 0..$n1 {
+                                        result[col] += l[idx] * r[idx][col];
+                                    }
+                                }
+                                Some(Ok(Literal::$out1(result)))
+                            }
+                        )*
+
+                        $(
+                            (Literal::$lhs_mat(l), Literal::$rhs_vec(r)) => {
+                                let mut result = [0.0; $lr];
+                                for row in 0..$lr {
+                                    for idx in 0..$n2 {
+                                        result[row] += l[row][idx] * r[idx];
+                                    }
+                                }
+                                Some(Ok(Literal::$out2(result)))
+                            }
+                        )*
+
+                        ($lhs, $rhs) => $code
+                    }
+                };
+            }
+
+            let mut lit: Option<parser::Result<Literal>> = None;
+
+            if lhs.lit.is_matrix() && rhs.lit.is_matrix() {
+                // Cmxn * Cnxp = Cmxp
+                lit = matrix_matrix_multiplication!(
+                     (Mat2, Mat2, 2, 2, 2, Mat2),
+                     (Mat2, Mat3x2, 2, 2, 3, Mat3x2),
+                );
+            } else {
+                lit = matrix_vector_multiplication!(
+                    (Vec2, Mat2, 2, 2, Vec2),
+                    (Vec2, Mat3x2, 2, 3, Vec3);
+                    (Mat2, Vec2, 2, 2, Vec2),
+                    (Mat2x3, Vec2, 3, 2, Vec3);
+
+
+                    (lhs, rhs) => {matrix_scalar_multiplication!(lhs, rhs,
+                        (FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit),
+                        (Mat2, DMat2, Mat3, DMat3, Mat4, DMat4, Mat2x3, DMat2x3, Mat2x4, DMat2x4, Mat3x2, DMat3x2, Mat3x4, DMat3x4, Mat4x2, DMat4x2, Mat4x3, DMat4x3)
+                    )}
+                );
+            }
+
+            if let Some(lit) = lit {
+                let lit = lit?;
+                Ok(LitExpr {
+                    ty: Some(lit.ty()),
+                    lit,
+                    lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+                })
+            } else {
+                Err(ParseErr {
+                    ty: ParseErrType::InvalidBinaryOperationForTypes(lhs_ty, rhs_ty, op),
+                    hint: Some(format!("Try using valid types for the `{op}` operator")),
+                    ctx,
+                })
+            }
         }
         Operator::Div => {
             if !lhs.lit.is_matrix() && !rhs.lit.is_matrix() {
@@ -1505,7 +1597,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             }
 
             Err(ParseErr {
-                ty: InvalidBinaryOperationForTypes(lhs.lit.ty(), rhs.lit.ty(), op),
+                ty: ParseErrType::InvalidBinaryOperationForTypes(lhs.lit.ty(), rhs.lit.ty(), op),
                 hint: Some(format!("Try using valid types for the `{op}` operator")),
                 ctx,
             })
@@ -1527,18 +1619,17 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
                 })
             }
 
-            todo!();
+            Err(ParseErr {
+                ty: ParseErrType::InvalidBinaryOperationForTypes(lhs.lit.ty(), rhs.lit.ty(), op),
+                hint: Some(format!("Try using valid types for the `{op}` operator")),
+                ctx,
+            })
         }
 
         Operator::Greater => {
             let lit = single_type_binop_to_bool!(
-                ">",
                 (IntLit, UIntLit, FloatLit, DoubleLit),
-                (),
-                (),
                 (a, b) => a > b,
-                // TODO: inject stuff here to allow comparing float to int (we are not like rust)
-                all
             )?;
             Ok(LitExpr {
                 ty: Some(lit.ty()),
@@ -1548,13 +1639,8 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
         }
         Operator::GreaterEq => {
             let lit = single_type_binop_to_bool!(
-                ">=",
                 (IntLit, UIntLit, FloatLit, DoubleLit),
-                (),
-                (),
                 (a, b) => a >= b,
-                // TODO: inject stuff here to allow comparing float to int (we are not like rust)
-                all
             )?;
             Ok(LitExpr {
                 ty: Some(lit.ty()),
@@ -1564,13 +1650,8 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
         }
         Operator::Less => {
             let lit = single_type_binop_to_bool!(
-                "<",
                 (IntLit, UIntLit, FloatLit, DoubleLit),
-                (),
-                (),
                 (a, b) => a < b,
-                // TODO: inject stuff here to allow comparing float to int (we are not like rust)
-                all
             )?;
             Ok(LitExpr {
                 ty: Some(lit.ty()),
@@ -1580,13 +1661,8 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
         }
         Operator::LessEq => {
             let lit = single_type_binop_to_bool!(
-                "<=",
                 (IntLit, UIntLit, FloatLit, DoubleLit),
-                (),
-                (),
                 (a, b) => a <= b,
-                // TODO: inject stuff here to allow comparing float to int (we are not like rust)
-                all
             )?;
             Ok(LitExpr {
                 ty: Some(lit.ty()),
@@ -1595,16 +1671,21 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             })
         }
 
-        Operator::EqEq => {
-            let lit = Literal::BoolLit(lhs.lit == rhs.lit);
-            Ok(LitExpr {
-                ty: Some(lit.ty()),
-                lit,
-                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
-            })
-        }
-        Operator::Neq => {
-            let lit = Literal::BoolLit(lhs.lit != rhs.lit);
+        op if matches!(op, Operator::EqEq | Operator::Neq) => {
+            let lit = if lhs.lit.primitive_ty().is_some() {
+                let (lhs, rhs) = Literal::try_cast(lhs.lit, rhs.lit).map_err(|t| ParseErr {
+                    ty: t,
+                    hint: Some("Try using types that can be implicitly cast".to_string()),
+                    ctx: ctx.clone()
+                })?;
+                lhs == rhs
+            } else {
+                lhs.lit == rhs.lit
+            };
+
+            // lets gooo tetrahedron operator ftw
+            let lit = Literal::BoolLit(((op == Operator::EqEq).yn(lit, !lit)));
+
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
@@ -1635,6 +1716,53 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
                 lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
             })
         }
+        Operator::Rsh => {
+            let lit = shift_type_pattern_binop!(
+                ">>",
+                (a, b) => a.signed_shr(b as u32),
+                (IntLit, UIntLit),
+                (IntLit, UIntLit),
+                (IVec2, UVec2, IVec3, UVec3, IVec4, UVec4),
+                (
+                    IVec2 => (IVec2, UVec2),
+                    UVec2 => (IVec2, UVec2),
+                    IVec3 => (IVec3, UVec3),
+                    UVec3 => (IVec3, UVec3),
+                    IVec4 => (IVec4, UVec4),
+                    UVec4 => (IVec4, UVec4)
+                )
+            )?;
+
+            Ok(LitExpr {
+                ty: Some(lit.ty()),
+                lit,
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+            })
+        }
+        Operator::LogicalRsh => {
+            let lit = shift_type_pattern_binop!(
+                ">>>",
+                (a, b) => a.unsigned_shr(b as u32),
+                (IntLit, UIntLit),
+                (IntLit, UIntLit),
+                (IVec2, UVec2, IVec3, UVec3, IVec4, UVec4),
+                (
+                    IVec2 => (IVec2, UVec2),
+                    UVec2 => (IVec2, UVec2),
+                    IVec3 => (IVec3, UVec3),
+                    UVec3 => (IVec3, UVec3),
+                    IVec4 => (IVec4, UVec4),
+                    UVec4 => (IVec4, UVec4)
+                )
+            )?;
+
+            Ok(LitExpr {
+                ty: Some(lit.ty()),
+                lit,
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+            })
+        }
+
         Operator::Merge => {
             if let Literal::TupleLit {
                 mut items, ty
@@ -1706,6 +1834,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
                     ty: Some(ty),
                 })
             } else {
+                // TODO: stricter type checks
                 let err = ParseErr {
                     ty: ParseErrType::InvalidBinaryOperationForTypes(lhs.lit.ty(), rhs.lit.ty(), Operator::Merge),
                     ctx: ctx.clone(),
@@ -1853,7 +1982,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
                     (F32 => f32, (Vec2, Vec3, Vec4)),
                     (F64 => f64, (DVec2, DVec3, DVec4)),
                     (Int => i32, (IVec2, IVec3, IVec4)),
-                    (Uint => u32, (UVec2, UVec3, UVec4))
+                    (UInt => u32, (UVec2, UVec3, UVec4))
                 );
 
                 Ok(LitExpr {
@@ -1862,53 +1991,6 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
                     lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
                 })
             }
-        }
-        Operator::Rsh => {
-            let lit = shift_type_pattern_binop!(
-                ">>",
-                (a, b) => a.signed_shr(b as u32),
-                (IntLit, UIntLit),
-                (IntLit, UIntLit),
-                (IVec2, UVec2, IVec3, UVec3, IVec4, UVec4),
-                (
-                    IVec2 => (IVec2, UVec2),
-                    UVec2 => (IVec2, UVec2),
-                    IVec3 => (IVec3, UVec3),
-                    UVec3 => (IVec3, UVec3),
-                    IVec4 => (IVec4, UVec4),
-                    UVec4 => (IVec4, UVec4)
-                )
-            )?;
-
-            Ok(LitExpr {
-                ty: Some(lit.ty()),
-                lit,
-                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
-            })
-        }
-
-        Operator::LogicalRsh => {
-            let lit = shift_type_pattern_binop!(
-                ">>>",
-                (a, b) => a.unsigned_shr(b as u32),
-                (IntLit, UIntLit),
-                (IntLit, UIntLit),
-                (IVec2, UVec2, IVec3, UVec3, IVec4, UVec4),
-                (
-                    IVec2 => (IVec2, UVec2),
-                    UVec2 => (IVec2, UVec2),
-                    IVec3 => (IVec3, UVec3),
-                    UVec3 => (IVec3, UVec3),
-                    IVec4 => (IVec4, UVec4),
-                    UVec4 => (IVec4, UVec4)
-                )
-            )?;
-
-            Ok(LitExpr {
-                ty: Some(lit.ty()),
-                lit,
-                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
-            })
         }
 
         op => unreachable!("parser generated binop for {}", op),

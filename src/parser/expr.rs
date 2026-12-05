@@ -203,7 +203,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
             TokenType::Literal(_) | TokenType::Ident(_) | TokenType::LParen | TokenType::LBrace | TokenType::LBracket | TokenType::Keyword(Keyword::Nonuniform) | TokenType::Keyword(Keyword::This) => unreachable!(),
             TokenType::Operator(op) if matches!(op, Operator::Minus | Operator::Not | Operator::MinusMinus | Operator::PlusPlus) => unreachable!(),
             TokenType::RParen | TokenType::RBrace | TokenType::RBracket => (ParseErrType::UnconstrainedUnexpectedToken(tok.clone()), format!("consider trying to remove the erroneous `{tok}`")),
-            TokenType::Comma => (ParseErrType::UnconstrainedUnexpectedToken(TokenType::Comma), "`,` is used to separate expressions, and thus requires and preceding valid expression\nconsider trying to remove the erroneous `,` or adding a valid expression before the `,`".to_string()),
+            TokenType::Comma => (ParseErrType::UnconstrainedUnexpectedToken(TokenType::Comma), "`,` is used to separate expressions, and thus requires a preceding valid expression\nconsider trying to remove the erroneous `,` or adding a valid expression before the `,`".to_string()),
             TokenType::Semi => (ParseErrType::UnconstrainedUnexpectedToken(TokenType::Semi), "consider adding a valid expression before the `;`".to_string()),
             TokenType::Colon => (ParseErrType::UnconstrainedUnexpectedToken(TokenType::Colon), "`:` cannot be used outside of tetrahedron operators, consider removing the `:` or wrapping in a tetrahedron operator\nif you already are inside a tetrahedron operator, consider adding a valid expression before the `:`".to_string()),
             TokenType::Question => (ParseErrType::UnconstrainedUnexpectedToken(TokenType::Question), "`?` requires a preceding expression, consider adding a valid expression before the `?`".to_string()),
@@ -211,7 +211,8 @@ impl<I: Iterator<Item = char>> Parser<I> {
             TokenType::Operator(op) => (ParseErrType::NonUnaryCompatibleOperator(op), format!("consider removing `{op}` or adding an expression before it to transform into a binary expression")),
             TokenType::OperatorAssign(op) => (ParseErrType::AssignOpNotAllowedAtExpressionHead, format!("consider transforming into a non assignment expression: `{op}`, or removing the erroneous `=`")),
             TokenType::Keyword(keyword) => {
-                todo!()
+                // TODO: make better
+                (ParseErrType::UnconstrainedUnexpectedToken(TokenType::Keyword(keyword)), "consder removing the erroneus keyword".to_string())
             }
             //_ => (ParseErrType::InvalidExpression, "consider using different tokens to create a valid expression! Read the documentation for details. Maybe try using a variable name?".to_string())
         }
@@ -224,7 +225,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
     //     Index(IndexExpr),  $secon[$parse]                    --DONE
     //     Assign(AssignExpr), $secon = $parse                  --DONE
     //     As(AsExpr),  $secon as $type                         --DONE
-    //     Pipe(FunctionCallExpr), $secon |> $ident(\($args\))? --
+    //     Pipe(FunctionCallExpr), $secon |> $ident(\($args\))? --DONE
 
     fn parse_secondary_expression(&mut self, primary: Expr) -> parser::Result<Expr> {
         match self.unwrap_peek() {
