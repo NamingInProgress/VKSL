@@ -1,7 +1,7 @@
 use crate::parser;
 use crate::parser::ast::{MethodDeclStmt, StructStmt, VarDeclStmt};
 use crate::parser::err::{ParseErr, ParseErrType};
-use crate::scope::{COUNTER_ID, ResolvedScope, SharedScope};
+use crate::scope::{ResolvedScope, SharedScope, SymbolSpecies, COUNTER_ID};
 use std::collections::hash_map::Entry;
 
 type PAst = parser::ast::Ast;
@@ -27,7 +27,7 @@ fn handle_struct(stmt: &mut StructStmt, scope: &SharedScope) -> Result<()> {
     let entry = guard.by_name.entry(name.clone());
     match entry {
         Entry::Occupied(_) => {
-            let hint = format!("consider removing one of the structs `{name}`");
+            let hint = format!("consider removing one of the symbols `{name}`");
             let e = ParseErr {
                 ty: ParseErrType::DuplicateStruct(name),
                 ctx: stmt.name.tkn.clone(),
@@ -37,6 +37,7 @@ fn handle_struct(stmt: &mut StructStmt, scope: &SharedScope) -> Result<()> {
         }
         Entry::Vacant(ve) => {
             ve.insert(symbol_id);
+            guard.species.borrow_mut().insert(symbol_id, SymbolSpecies::Type);
         }
     }
 
@@ -56,7 +57,7 @@ fn handle_fn(stmt: &mut MethodDeclStmt, scope: &SharedScope) -> Result<()> {
     let entry = guard.by_name.entry(name.clone());
     match entry {
         Entry::Occupied(_) => {
-            let hint = format!("consider removing one of the functions `{name}`");
+            let hint = format!("consider removing one of the symbols `{name}`");
             let e = ParseErr {
                 ty: ParseErrType::DuplicateFn(name),
                 ctx: stmt.name.tkn.clone(),
@@ -66,6 +67,7 @@ fn handle_fn(stmt: &mut MethodDeclStmt, scope: &SharedScope) -> Result<()> {
         }
         Entry::Vacant(ve) => {
             ve.insert(symbol_id);
+            guard.species.borrow_mut().insert(symbol_id, SymbolSpecies::Fn);
         }
     }
 
@@ -82,7 +84,7 @@ fn handle_const(stmt: &mut VarDeclStmt, scope: &SharedScope) -> Result<()> {
     let entry = guard.by_name.entry(name.clone());
     match entry {
         Entry::Occupied(_) => {
-            let hint = format!("consider removing one of the variables `{name}`");
+            let hint = format!("consider removing one of the symbols `{name}`");
             let e = ParseErr {
                 ty: ParseErrType::DuplicateVar(name),
                 ctx: stmt.name.tkn.clone(),
@@ -92,6 +94,7 @@ fn handle_const(stmt: &mut VarDeclStmt, scope: &SharedScope) -> Result<()> {
         }
         Entry::Vacant(ve) => {
             ve.insert(symbol_id);
+            guard.species.borrow_mut().insert(symbol_id, SymbolSpecies::Ident);
         }
     }
 

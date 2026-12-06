@@ -4,7 +4,7 @@ use crate::parser::err::{ParseErr, ParseErrType};
 use crate::scope::{SharedScope, SymbolId};
 use crate::scope::ast::{Ast, Literal};
 use crate::scope::ast::expr::{BinExpr, Expr, LitExpr, UnaryExpr};
-use crate::scope::ast::stmt::Stmt;
+use crate::scope::ast::stmt::{MethodDeclStmt, Stmt};
 use crate::scope::ast::ty::Type;
 use crate::token::{Operator, TokCtx};
 use crate::{parser, symbol};
@@ -12,12 +12,14 @@ use crate::{parser, symbol};
 
 // I'm not an interface, but I Resolve Types!
 pub struct ITypeResolver {
-    call_stack: Vec<SymbolId>,
     expected_returns: Vec<Type>,
     returned: bool,
     yieldable: bool,
     yielded: bool,
     yield_ty: Option<Type>,
+    this_allowed: bool,
+    in_loop: bool,
+    loop_interrputed: bool,
 }
 
 macro_rules! matches_prim {
@@ -58,16 +60,19 @@ macro_rules! check_primitives {
 impl ITypeResolver {
     pub fn new() -> Self {
         ITypeResolver {
-            call_stack: vec![],
             expected_returns: vec![],
             returned: false,
             yieldable: false,
             yielded: false,
             yield_ty: None,
+            this_allowed: false,
+            in_loop: false,
+            loop_interrputed: false,
         }
     }
 
     pub fn resolve_types(&mut self, ast: &mut Ast, scope: &SharedScope) -> parser::Result<()> {
+        // TODO: figure out whether function recusion check happens after simple always on optimizations? (maybe we dont have them in which case we build the static call graph here)
         for stmt in ast {
             self.handle_stmt(stmt, scope)?;
         }
@@ -133,7 +138,7 @@ impl ITypeResolver {
                 if self.expected_returns.is_empty() {
                     return Err(ParseErr {
                         ty: ParseErrType::ReturnNotAllowed,
-                        ctx: r.return_tkn,
+                        ctx: r.return_tkn.clone(),
                         hint: Some("returns can only be used inside functions".to_string()),
                     });
                 }
@@ -144,7 +149,7 @@ impl ITypeResolver {
                     if expected == Type::Void {
                         return Err(ParseErr {
                             ty: ParseErrType::ReturnValueNotAllowed,
-                            ctx: r.return_tkn,
+                            ctx: r.return_tkn.clone(),
                             hint: None,
                         });
                     }
@@ -154,7 +159,7 @@ impl ITypeResolver {
                     if ty != expected {
                         return Err(ParseErr {
                             ty: ParseErrType::MismatchedReturnTypes(expected, ty),
-                            ctx: r.return_tkn,
+                            ctx: r.return_tkn.clone(),
                             hint: None,
                         });
                     }
@@ -162,7 +167,7 @@ impl ITypeResolver {
                     if expected != Type::Void {
                         return Err(ParseErr {
                             ty: ParseErrType::ReturnValueRequired,
-                            ctx: r.return_tkn,
+                            ctx: r.return_tkn.clone(),
                             hint: None,
                         });
                     }
@@ -175,7 +180,7 @@ impl ITypeResolver {
                 if !self.yieldable {
                     return Err(ParseErr {
                         ty: ParseErrType::YieldNotAllowed,
-                        ctx: y.yield_tkn,
+                        ctx: y.yield_tkn.clone(),
                         hint: Some("yields can only be used inside expression blocks".to_string()),
                     });
                 }
@@ -185,8 +190,8 @@ impl ITypeResolver {
                 if let Some(previous_yield) = &self.yield_ty {
                     if &ty != previous_yield {
                         return Err(ParseErr {
-                            ty: ParseErrType::MismatchedYieldTypes(previous_yield, ty),
-                            ctx: y.yield_tkn,
+                            ty: ParseErrType::MismatchedYieldTypes(previous_yield.clone(), ty),
+                            ctx: y.yield_tkn.clone(),
                             hint: None,
                         });
                     }
@@ -200,10 +205,11 @@ impl ITypeResolver {
             Stmt::If(i) => {
                 let ty = self.handle_expr(&mut i.cond, scope)?;
 
-                ensure_cond!(ty, TokCtx::merge(i.l_paren, i.r_paren));
+                ensure_cond!(ty, TokCtx::merge(i.l_paren.clone(), i.r_paren.clone()));
 
                 debug_assert!(!self.yielded); // i cannot imagine this being false
                 debug_assert!(!self.returned);
+                debug_assert!(!self.loop_interrputed);
 
                 self.handle_stmt(&mut i.branch, scope)?;
 
@@ -211,24 +217,31 @@ impl ITypeResolver {
                 debug_assert!(!self.returned || !self.yielded);
                 let true_yielded = self.yielded;
                 let true_returned = self.returned;
+                let true_loopi = self.loop_interrputed;
                 self.yielded = false;
                 self.returned = false;
+                self.loop_interrputed = false;
 
                 opt_stmt!(i.else_branch, {
                     debug_assert!(!self.returned || !self.yielded);
                     self.yielded = (true_yielded || true_returned) && (self.yielded || self.returned) && (self.yielded || true_yielded);
+                    self.loop_interrputed = (true_loopi || true_returned) && (self.loop_interrputed || self.returned) && (self.loop_interrputed || true_loopi);
                     self.returned &= true_returned;
                 });
             }
             Stmt::For(f) => {
                 opt_expr!(f.start_cond, &f.scope);
                 opt_expr!(f.cond, &f.scope; ty => {
-                    ensure_cond!(ty, TokCtx::merge(f.semi1_tkn, f.semi2_tkn));
+                    ensure_cond!(ty, TokCtx::merge(f.semi1_tkn.clone(), f.semi2_tkn.clone()));
                 });
                 opt_expr!(f.after_run, &f.scope);
 
                 debug_assert!(!self.yielded);
                 debug_assert!(!self.returned);
+                debug_assert!(!self.loop_interrputed);
+
+                let prev_loop = self.in_loop;
+                self.in_loop = true;
 
                 self.handle_stmt(&mut f.block, &f.scope)?;
                 debug_assert!(!self.returned || !self.yielded);
@@ -237,14 +250,21 @@ impl ITypeResolver {
                     self.returned = false;
                     self.yielded = false;
                 }
+
+                self.loop_interrputed = false;
+                self.in_loop = prev_loop;
             }
             Stmt::While(w) => {
                 let ty = self.handle_expr(&mut w.cond, scope)?;
 
-                ensure_cond!(ty, TokCtx::merge(w.l_paren, w.r_paren));
+                ensure_cond!(ty, TokCtx::merge(w.l_paren.clone(), w.r_paren.clone()));
 
                 debug_assert!(!self.yielded);
                 debug_assert!(!self.returned);
+                debug_assert!(!self.loop_interrputed);
+
+                let prev_loop = self.in_loop;
+                self.in_loop = true;
 
                 self.handle_stmt(&mut w.block, scope)?;
                 debug_assert!(!self.returned || !self.yielded);
@@ -252,37 +272,153 @@ impl ITypeResolver {
                 // idk i dont think we can guarantee at least 1 run of the loop as of this level of ast
                 self.returned = false;
                 self.yielded = false;
+
+                self.loop_interrputed = false;
+                self.in_loop = prev_loop;
             }
-            Stmt::MethodDecl(s) => {
-                let ty = symbol!((scope => s.symbol) as mut Function, sym => {
-                    sym.return_type.clone()
+            Stmt::MethodDecl(s) => self.handle_method_decl(s, scope)?,
+            Stmt::VarDecl(v) => {
+                symbol!((scope => v.symbol) as mut Variable, sym => {
+                    opt_expr!(sym.init; ty => {
+                        if ty != Type::Never && let Some(expected) = sym.ty.as_ref() {
+                            if &ty != expected {
+                                return Err(ParseErr {
+                                    ty: ParseErrType::MismatchedTypes(sym.name.val.clone(), expected.clone(), ty.clone()),
+                                    ctx: sym.eq_tkn.clone().unwrap(),
+                                    hint: Some(format!("consider changing type of the variable: `let {}: {} {};`", sym.name.val, ty, TokCtx::merge(sym.eq_tkn.clone().unwrap(), sym.semi_tkn.clone()))),
+                                });
+                            }
+                        } else {
+                            sym.ty = Some(ty);
+                        }
+                    });
                 });
-                stmt!(s.block => TypeExpectation::Return(ty));
             }
-            Stmt::VarDecl(_) => {}
-            Stmt::ConstDecl(_) => {}
-            Stmt::Break(_) => {}
-            Stmt::Continue(_) => {}
+            Stmt::ConstDecl(_) => {
+                // should not only be resolved but collapsed
+            }
+            Stmt::Break(b) => {
+                if !self.in_loop {
+                    return Err(ParseErr {
+                        ty: ParseErrType::LoopControlNotAllowed("break"),
+                        ctx: b.break_tkn.clone(),
+                        hint: Some("consider removing the erroneous `break` statement".to_string()),
+                    });
+                }
+                self.loop_interrputed = true;
+            }
+            Stmt::Continue(c) => {
+                if !self.in_loop {
+                    return Err(ParseErr {
+                        ty: ParseErrType::LoopControlNotAllowed("continue"),
+                        ctx: c.continue_tkn.clone(),
+                        hint: Some("consider removing the erroneous `continue` statement".to_string()),
+                    });
+                }
+                self.loop_interrputed = true;
+            }
+
+            // skipped yay!
             Stmt::Extension(_) => {}
             Stmt::Input(_) => {}
             Stmt::Output(_) => {}
             Stmt::Provide(_) => {}
             Stmt::PushConstants(_) => {}
             Stmt::Uniform(_) => {}
-            Stmt::Struct(_) => {}
-            Stmt::Block(_) => {}
-            Stmt::Compound(_) => {}
-            Stmt::Expr(_) => {}
+
+            Stmt::Struct(s) => {
+                for method in &mut s.methods {
+                    self.handle_method_decl(method, &s.scope)?;
+                }
+            }
+            Stmt::Block(b) => {
+                debug_assert!(!self.yielded);
+                debug_assert!(!self.returned);
+                debug_assert!(!self.loop_interrputed);
+
+                let mut new_stmts = Vec::with_capacity(b.stmts.len());
+                let mut halted = false;
+                for mut stmt in b.stmts.drain(..) {
+                    if !halted {
+                        self.handle_stmt(&mut stmt, &b.scope)?;
+
+                        new_stmts.push(stmt);
+
+                        if self.yielded || self.returned || self.loop_interrputed {
+                            halted = true;
+                        }
+                    } else if matches!(stmt, Stmt::Struct(_) | Stmt::MethodDecl(_)) {
+                        self.handle_stmt(&mut stmt, &b.scope)?;
+
+                        new_stmts.push(stmt);
+                    }
+                }
+                b.stmts = new_stmts;
+            }
+            Stmt::Compound(c) => {
+                for s in &mut c.components {
+                    self.handle_stmt(s, scope)?;
+                }
+            }
+            Stmt::Expr(e) => {
+                self.handle_expr(&mut e.expr, scope)?;
+            }
+
+            // ah the OH SO USEFUL semicolon expression which somehow STILL exists in this fuckass ast lmao
             Stmt::Semi(_) => {}
         }
 
         Ok(())
     }
 
+    fn handle_method_decl(&mut self, method: &mut MethodDeclStmt, scope: &SharedScope) -> parser::Result<()> {
+        let (ty, ctx) = symbol!((scope => method.symbol) as Function, sym => {
+            (sym.return_type.clone(), sym.fn_tkn.clone())
+        });
+
+        let prev_yieldable = self.yieldable;
+        let prev_yield = self.yield_ty.take();
+        let prev_yielded = self.yielded;
+        let prev_returned = self.returned;
+        let prev_this = self.this_allowed;
+        let prev_loopi = self.loop_interrputed;
+        let prev_loop = self.in_loop;
+        self.yieldable = false;
+        self.yielded = false;
+        self.returned = false;
+        self.this_allowed = false;
+        self.loop_interrputed = false;
+        self.in_loop = false;
+
+        self.expected_returns.push(ty);
+
+        self.handle_stmt(&mut method.block, &method.scope)?;
+
+        let ty = self.expected_returns.pop().unwrap();
+
+        if ty != Type::Void && !self.returned {
+            return Err(ParseErr {
+                ty: ParseErrType::MissingReturn,
+                ctx,
+                hint: Some("consider adding a return statement".to_string()),
+            })
+        }
+
+        self.yieldable = prev_yieldable;
+        self.yielded = prev_yielded;
+        self.returned = prev_returned;
+        self.yield_ty = prev_yield;
+        self.this_allowed = prev_this;
+        self.loop_interrputed = prev_loopi;
+        self.in_loop = prev_loop;
+
+        Ok(())
+    }
+
     fn handle_expr(&mut self, expr: &mut Expr, scope: &SharedScope) -> parser::Result<Type> {
         match expr {
-            Expr::Unary(a) => handle_un_op(a, scope)?,
-            Expr::Binary(b) => handle_bin_op(b, scope)?,
+            Expr::Unary(a) => self.handle_un_op(a, scope),
+            Expr::Binary(b) => self.handle_bin_op(b, scope),
             Expr::FnCall(_) => {}
             Expr::BuiltinFnCall(_) => {}
             Expr::Access(_) => {}
@@ -294,7 +430,6 @@ impl ITypeResolver {
             Expr::PostFix(_) => {}
             Expr::Tuple(_) => {}
             Expr::Array(_) => {}
-            Expr::Block(_) => {}
             Expr::Assign(_) => {}
             Expr::Nonuniform(_) => {}
             Expr::TupleAccess(_) => {}
@@ -303,28 +438,113 @@ impl ITypeResolver {
             Expr::As(_) => {}
             Expr::Construct(_) => {}
             Expr::Constructor(_) => {}
+            Expr::Block(b) => {
+                if (self.returned || self.loop_interrputed) {
+                    return Ok(Type::Never);
+                }
+
+                // im like 70% sure this is true, it makes sense in my brain but it feels feeble and fragile :wilted_rose:
+                debug_assert!(!self.yielded);
+
+                let prev_yieldable = self.yieldable;
+                let prev_yield = self.yield_ty.take();
+                self.yieldable = true;
+
+                let mut new_stmts = Vec::with_capacity(b.stmts.len());
+                let mut halted = false;
+                for mut stmt in b.stmts.drain(..) {
+                    if !halted {
+                        self.handle_stmt(&mut stmt, &b.scope)?;
+
+                        new_stmts.push(stmt);
+
+                        if self.yielded || self.returned || self.loop_interrputed {
+                            halted = true;
+                        }
+                    } else if matches!(stmt, Stmt::Struct(_) | Stmt::MethodDecl(_)) {
+                        self.handle_stmt(&mut stmt, &b.scope)?;
+
+                        new_stmts.push(stmt);
+                    }
+                }
+                b.stmts = new_stmts;
+
+                let ty = if self.yielded {
+                    self.yield_ty.take().unwrap()
+                } else if self.loop_interrputed || self.returned {
+                    Type::Never
+                } else {
+                    Type::Void
+                };
+
+                self.yieldable = prev_yieldable;
+                self.yield_ty = prev_yield;
+                self.yielded = false;
+
+                Ok(ty)
+            }
             Expr::If(i) => {
-                // let ret = stmt!(i.branch);
-                // opt_stmt!(i.else_branch, else_ret => {
-                //     if ret != else_ret {
-                //         return Err(ParseErr {
-                //             hint: Some(format!("consider changing the return type of the else block to `{ret}`")),
-                //             ty: ParseErrType::IfBranchReturnMismatch(ret, else_ret),
-                //             ctx: i.if_tkn.clone(),
-                //         });
-                //     }
-                // });
-                // if ret != Type::Void && i.else_branch.is_none() {
-                //     return Err(ParseErr {
-                //         hint: Some(format!("consider adding an else block which returns a `{ret}`")),
-                //         ty: ParseErrType::MissingRequiredElse(ret),
-                //         ctx: i.if_tkn.clone(),
-                //     })
-                // }
+                if (self.returned || self.loop_interrputed) {
+                    return Ok(Type::Never);
+                }
+
+                let ty = self.handle_expr(&mut i.cond, scope)?;
+                if ty != PrimitiveType::Bool.into() {
+                    return Err(ParseErr {
+                        ty: ParseErrType::IllegalConditionType(ty),
+                        ctx: (TokCtx::merge(i.l_paren.clone(), i.r_paren.clone())),
+                        hint: Some("conditions must always resolve to a boolean".to_string()),
+                    });
+                }
+
+                debug_assert!(!self.yielded);
+
+                let prev_yieldable = self.yieldable;
+                let prev_yield = self.yield_ty.take();
+                self.yieldable = true;
+
+                self.handle_stmt(&mut i.branch, scope)?;
+
+                debug_assert!(!self.returned || !self.yielded);
+                let true_yielded = self.yielded;
+                let true_returned = self.returned;
+                let true_loopi = self.loop_interrputed;
+                self.yielded = false;
+                self.returned = false;
+                self.loop_interrputed = false;
+
+                self.handle_stmt(&mut i.else_branch, scope)?;
+                debug_assert!(!self.returned || !self.yielded);
+                let else_yielded = self.yielded;
+                self.yielded = (true_yielded || true_returned) && (self.yielded || self.returned) && (self.yielded || true_yielded);
+                self.loop_interrputed = (true_loopi || true_returned) && (self.loop_interrputed || self.returned) && (self.loop_interrputed || true_loopi);
+                self.returned &= true_returned;
+
+                if !self.yielded && (true_yielded | else_yielded) {
+                    if self.yield_ty.as_ref().unwrap() != &Type::Void {
+                        return Err(ParseErr {
+                            ty: ParseErrType::IfBranchReturnMismatch,
+                            hint: Some("consider adding a `yield` statement to both branches".to_string()),
+                            ctx: i.if_tkn.clone(),
+                        });
+                    }
+                }
+
+                let ty = if self.yielded {
+                    self.yield_ty.take().unwrap()
+                } else if self.loop_interrputed || self.returned {
+                    Type::Never
+                } else {
+                    Type::Void
+                };
+
+                self.yieldable = prev_yieldable;
+                self.yield_ty = prev_yield;
+                self.yielded = false;
+
+                Ok(ty)
             }
         }
-
-        Ok(Type::Void)
     }
 
     #[allow(unused)]

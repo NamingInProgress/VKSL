@@ -209,7 +209,7 @@ fn handle_stmt(stmt: Stmt, scope: &SharedScope) -> parser::Result<Stmt> {
             Stmt::Compound(c)
         }
         Stmt::Expr(ExprStmt { expr: Expr::Block(mut b), semi_tkn }) => {
-            b.block = handle_block(b.block, &b.scope)?;
+            b.stmts = handle_block(b.stmts, &b.scope)?;
             Stmt::Expr(ExprStmt { expr: Expr::Block(b), semi_tkn })
         }
         Stmt::Expr(mut e) => {
@@ -400,11 +400,11 @@ fn handle_non_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<Expr
             Ok(Expr::Array(a))
         }
         Expr::Block(mut b) => {
-            let mut new_stmts = Vec::with_capacity(b.block.len());
-            for stmt in b.block.drain(..) {
+            let mut new_stmts = Vec::with_capacity(b.stmts.len());
+            for stmt in b.stmts.drain(..) {
                 new_stmts.push(handle_stmt(stmt, &b.scope)?);
             }
-            b.block = new_stmts;
+            b.stmts = new_stmts;
             Ok(Expr::Block(b))
         }
         Expr::Assign(mut a) => {

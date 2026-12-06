@@ -150,7 +150,7 @@ pub struct ArrayExpr {
 pub struct BlockExpr {
     pub open_tkn: TokCtx,
     pub scope: SharedScope,
-    pub block: Vec<Stmt>,
+    pub stmts: Vec<Stmt>,
     pub close_tkn: TokCtx,
     pub ty: Option<Type>,
 }

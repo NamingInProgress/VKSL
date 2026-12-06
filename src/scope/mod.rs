@@ -28,6 +28,7 @@ pub type SharedScope = Rc<RefCell<ResolvedScope>>;
 // will instantly return error and do no more processing if this ever happens (therefore no data races)
 pub type SharedSymbol = Rc<DangerousCell<Symbol>>;
 pub type SymbolTable = Rc<RefCell<HashMap<SymbolId, SharedSymbol>>>;
+pub type SpeciesTable = Rc<RefCell<HashMap<SymbolId, SymbolSpecies>>>;
 
 const COUNTER_ID: &str = "SymbolId";
 
@@ -35,6 +36,7 @@ const COUNTER_ID: &str = "SymbolId";
 pub struct ResolvedScope {
     parent: Option<SharedScope>,
     pub symbols: SymbolTable,
+    pub species: SpeciesTable,
     by_name: HashMap<String, SymbolId>,
     access_id: SymbolId,
 }
@@ -45,16 +47,19 @@ impl ResolvedScope {
             access_id: mvutils::utils::next_id(COUNTER_ID),
             parent: None,
             symbols: Rc::new(RefCell::new(HashMap::new())),
+            species: Rc::new(RefCell::new(HashMap::new())),
             by_name: HashMap::new(),
         }))
     }
 
     pub fn with_parent(parent: SharedScope) -> SharedScope {
         let symbols = parent.borrow().symbols.clone();
+        let species = parent.borrow().species.clone();
         let access_id = parent.borrow().access_id;
         Rc::new(RefCell::new(Self {
             parent: Some(parent),
             symbols,
+            species,
             by_name: HashMap::new(),
             access_id,
         }))
@@ -157,6 +162,29 @@ impl ResolvedScope {
                 }
             }
             Some(id) => {
+
+                let found_species = self.species.borrow().get(id).cloned();
+                debug_assert!(found_species.is_some());
+
+                if let Some(found) = found_species {
+                    if found != species {
+                        let mut hint = self.find_closest_match(s, species);
+
+                        let err_kind = if species == SymbolSpecies::Type {
+                            ParseErrType::UnknownType(s.clone())
+                        } else {
+                            ParseErrType::UnknownIdent(s.clone())
+                        };
+
+                        hint = hint.map(|m| format!("did you perhaps mean `{m}`?"));
+
+                        return Err(ParseErr {
+                            ty: err_kind,
+                            ctx: name.get_error_token(),
+                            hint,
+                        });
+                    }
+                }
                 Ok(*id)
             }
         }
@@ -297,7 +325,7 @@ macro_rules! symbol {
             use crate::scope::SharedSymbol;
 
             let shared_sym: SharedSymbol = $scope.borrow().get_symbol($sym);
-            let data = shared_sym.get_data();
+            let data = shared_sym.get();
             let $name = enum_val_ref!(Symbol, data, $target);
             $code
         }

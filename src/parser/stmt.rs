@@ -19,7 +19,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
                 Ok(SemiStmt { semi_tkn: self.expect_semi()?.ctx }.into())
             }
             TokenType::Keyword(kw) => {
-                Ok(self.parse_keyword(kw)?)
+                Ok(self.parse_keyword(kw, allow_include)?)
             }
             TokenType::LBrace => {
                 Ok(self.parse_block()?.into())
@@ -58,16 +58,16 @@ impl<I: Iterator<Item = char>> Parser<I> {
         )
     }
 
-    pub fn parse_keyword(&mut self, keyword: Keyword) -> parser::Result<Stmt> {
+    pub fn parse_keyword(&mut self, keyword: Keyword, top_level: bool) -> parser::Result<Stmt> {
         match keyword {
-            Keyword::Input => self.parse_shader_input(false),
-            Keyword::Provide => self.parse_shader_input(true),
-            Keyword::Output => self.parse_shader_output(),
+            Keyword::Input if top_level => self.parse_shader_input(false),
+            Keyword::Provide if top_level => self.parse_shader_input(true),
+            Keyword::Output if top_level => self.parse_shader_output(),
+            Keyword::Uniform if top_level => self.parse_uniform_decl(),
+            Keyword::PushConstants if top_level => self.parse_push_constants(),
+            Keyword::Extension if top_level => self.parse_extension(),
             Keyword::Fn => self.parse_method_decl(),
             Keyword::Struct => self.parse_struct(DefaultRuleset::default()),
-            Keyword::Uniform => self.parse_uniform_decl(),
-            Keyword::PushConstants => self.parse_push_constants(),
-            Keyword::Extension => self.parse_extension(),
             Keyword::Let => self.parse_var_decl(false),
             Keyword::Const => self.parse_var_decl(true),
             Keyword::Return => self.parse_return(),

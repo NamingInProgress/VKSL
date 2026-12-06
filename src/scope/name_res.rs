@@ -31,7 +31,7 @@ pub fn conv_ast(ast: parser::ast::Ast, global_scope: SharedScope) -> Result<Ast>
 }
 
 fn make_var(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::VarDeclStmt) -> Result<SymbolId> {
-    make_symbol(ident, current_scope, move |id| Ok(Symbol::Variable(VarSym {
+    make_symbol(ident, SymbolSpecies::Ident, current_scope, move |id| Ok(Symbol::Variable(VarSym {
         id,
         kw_tkn: stmt.kw_tkn,
         name: Ident::convert(stmt.name, id),
@@ -50,7 +50,6 @@ fn make_var(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::VarDe
 }
 
 fn make_const(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast::VarDeclStmt) -> Result<SymbolId> {
-    let name = stmt.name.val.clone();
     let data = Symbol::Variable(VarSym {
         id: symbol,
         kw_tkn: stmt.kw_tkn,
@@ -68,7 +67,6 @@ fn make_const(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast::
     });
     let mut guard = current_scope.borrow_mut();
     let data = Rc::new(DangerousCell::new(data));
-    let entry = guard.by_name.entry(name);
 
     guard.insert_symbol(symbol, data);
     Ok(symbol)
@@ -79,7 +77,7 @@ pub fn make_fn(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast:
 
     let mut params = vec![];
     for p in stmt.params {
-        let param_id = make_symbol(p.name.clone(), &fn_scope, move |id| {
+        let param_id = make_symbol(p.name.clone(), SymbolSpecies::Ident, &fn_scope, move |id| {
             Ok(Symbol::FnParam(FnParamSym {
                 id,
                 name: Ident::convert(p.name, id),
@@ -118,7 +116,7 @@ pub fn make_fn(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast:
 }
 
 fn make_input(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::InputStmt) -> Result<SymbolId> {
-    make_symbol(ident, current_scope, move |id| Ok(Symbol::Input(VarSym {
+    make_symbol(ident, SymbolSpecies::Ident, current_scope, move |id| Ok(Symbol::Input(VarSym {
         id,
         kw_tkn: stmt.input_tkn,
         name: Ident::convert(stmt.name, id),
@@ -137,7 +135,7 @@ fn make_input(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::Inp
 }
 
 fn make_output(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::OutputStmt) -> Result<SymbolId> {
-    make_symbol(ident, current_scope, move |id| Ok(Symbol::Output(VarSym {
+    make_symbol(ident, SymbolSpecies::Ident, current_scope, move |id| Ok(Symbol::Output(VarSym {
         id,
         kw_tkn: stmt.output_tkn,
         name: Ident::convert(stmt.name, id),
@@ -156,7 +154,7 @@ fn make_output(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::Ou
 }
 
 fn make_provide(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::ProvideStmt) -> Result<SymbolId> {
-    make_symbol(ident, current_scope, move |id| Ok(Symbol::Provide(VarSym {
+    make_symbol(ident, SymbolSpecies::Ident, current_scope, move |id| Ok(Symbol::Provide(VarSym {
         id,
         kw_tkn: stmt.provide_tkn,
         name: Ident::convert(stmt.name, id),
@@ -175,7 +173,7 @@ fn make_provide(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::P
 }
 
 fn make_push_const(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::PushConstantsStmt) -> Result<SymbolId> {
-    make_symbol(ident, current_scope, move |id| Ok(Symbol::PushConstant(VarSym {
+    make_symbol(ident, SymbolSpecies::Ident, current_scope, move |id| Ok(Symbol::PushConstant(VarSym {
         id,
         kw_tkn: stmt.pc_tkn,
         name: Ident::convert(stmt.name, id),
@@ -194,7 +192,7 @@ fn make_push_const(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast
 }
 
 fn make_uniform(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::UniformStmt) -> Result<SymbolId> {
-    make_symbol(ident, current_scope, move |id| Ok(Symbol::Uniform(UniformSym {
+    make_symbol(ident, SymbolSpecies::Ident, current_scope, move |id| Ok(Symbol::Uniform(UniformSym {
         uniform_tkn: stmt.uniform_tkn,
         name: Ident::convert(stmt.name, id),
         ty: conv_type(stmt.ty, current_scope)?,
@@ -217,7 +215,7 @@ fn make_struct(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast:
 
     let mut fields = vec![];
     for field in stmt.fields {
-        let f_id = make_symbol(field.name.clone(), &struct_scope, |id| Ok(Symbol::Field(FieldSym {
+        let f_id = make_symbol(field.name.clone(), SymbolSpecies::Ident, &struct_scope, |id| Ok(Symbol::Field(FieldSym {
             name: Ident::convert(field.name, id),
             colon_tkn: field.colon_tkn,
             ty: conv_type(field.ty, &current_scope)?,
@@ -266,11 +264,13 @@ fn make_struct(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast:
     Ok((struct_scope, method_decls))
 }
 
-pub(crate) fn make_symbol<F: FnOnce(SymbolId) -> Result<Symbol>>(ident: PIdent, current_scope: &SharedScope, generator: F) -> Result<SymbolId> {
+pub(crate) fn make_symbol<F: FnOnce(SymbolId) -> Result<Symbol>>(ident: PIdent, species: SymbolSpecies, current_scope: &SharedScope, generator: F) -> Result<SymbolId> {
     let name = ident.val;
     let symbol_id = mvutils::utils::next_id(COUNTER_ID);
     let symbol = generator(symbol_id)?;
     let mut guard = current_scope.borrow_mut();
+    guard.species.borrow_mut().insert(symbol_id, species);
+
     let symbol = Rc::new(DangerousCell::new(symbol));
     let entry = guard.by_name.entry(name);
     match entry {
@@ -658,7 +658,7 @@ pub fn conv_expr(expr: PExpr, current_scope: &SharedScope) -> Result<Expr> {
             Expr::Block(BlockExpr {
                 open_tkn: e.open_tkn,
                 scope,
-                block: stmts,
+                stmts: stmts,
                 close_tkn: e.close_tkn,
                 ty: None,
             })

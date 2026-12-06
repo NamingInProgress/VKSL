@@ -97,15 +97,17 @@ pub enum ParseErrType {
     InvalidImplicitCast(Type, Type),
     InvalidUnaryOperatorType(Type),
     CompilerVersionAlpha,
-    IfBranchReturnMismatch(Type, Type),
-    MissingRequiredElse(Type),
+    IfBranchReturnMismatch,
     IllegalConditionType(Type),
     ReturnNotAllowed,
     ReturnValueNotAllowed,
     MismatchedReturnTypes(Type, Type),
     ReturnValueRequired,
     YieldNotAllowed,
-    MismatchedYieldTypes(&Type, Type),
+    MismatchedYieldTypes(Type, Type),
+    MissingReturn,
+    MismatchedTypes(String, Type, Type),
+    LoopControlNotAllowed(&'static str),
 }
 
 impl ParseErrType {
@@ -145,22 +147,22 @@ impl ParseErrType {
             }
             ParseErrType::InternalErr => {
                 "internal error happened. This is usually unreachable. Please contact the vke team ASAP".to_owned()
-            },
+            }
             ParseErrType::IllegalArrayDim(ty) => {
                 format!("type `{}` cannot be used to define an array length", ty)
-            },
+            }
             ParseErrType::MissingType => {
                 "type annotation is required".to_string()
-            },
+            }
             ParseErrType::NoMultipleNamesPerType => {
                 "multiple names per type not allowed".to_string()
-            },
+            }
             ParseErrType::MismatchedLiteral(s, e) => {
                 format!("expected literal {s} but got {e}")
-            },
+            }
             ParseErrType::NonPositiveNumber => {
                 "a non positive integer is not allowed here!".to_string()
-            },
+            }
             ParseErrType::IllegalModifier(md) => {
                 format!("illegal modifier found `{md}`")
             }
@@ -313,14 +315,38 @@ impl ParseErrType {
             ParseErrType::InvalidUnaryOperatorType(t) => {
                 format!("Type `{t}` does not support unary expressions")
             }
-            ParseErrType::IfBranchReturnMismatch(true_type, false_type) => {
-                format!("If branch returns a `{true_type}`, but else branch returns a `{false_type}`")
-            }
-            ParseErrType::MissingRequiredElse(true_type) => {
-                format!("If statement that returns `{true_type}` must have an else branch returning the same type")
+            ParseErrType::IfBranchReturnMismatch => {
+                "if expression has mismatched yields from it's branches".to_string()
             }
             ParseErrType::IllegalConditionType(ty) => {
                 format!("Expected boolean type for condition but found `{ty}`")
+            }
+            ParseErrType::ReturnNotAllowed => {
+                "return statement not allowed here".to_string()
+            }
+            ParseErrType::ReturnValueNotAllowed => {
+                "cannot return a value out of a function without a declared return type".to_string()
+            }
+            ParseErrType::MismatchedReturnTypes(expected, ty) => {
+                format!("expected return type `{expected}` but found `{ty}`")
+            }
+            ParseErrType::ReturnValueRequired => {
+                "return requires a value".to_string()
+            }
+            ParseErrType::YieldNotAllowed => {
+                "yield statement is not allowed here".to_string()
+            }
+            ParseErrType::MismatchedYieldTypes(expected, ty) => {
+                format!("mismatched yield types: previously yielded `{expected}` but tried to yield `{ty}`")
+            }
+            ParseErrType::MissingReturn => {
+                "function declared a returning type but is missing a guranteed return statement".to_string()
+            }
+            ParseErrType::LoopControlNotAllowed(s) => {
+                format!("`{s}` statement not allowed outside of a loop")
+            }
+            ParseErrType::MismatchedTypes(n, expected, ty) => {
+                format!("variable `{n}` is of type `{expected}`, but provided value is of type `{ty}`")
             }
             ParseErrType::CompilerVersionAlpha => {
                 "sad as it may be, the compiler is still in alpha and we do not support everything we should yet".to_string()
@@ -394,9 +420,17 @@ impl ParseErrType {
             ParseErrType::MergeOutOfBounds => "out of bounds merge".to_string(),
             ParseErrType::InvalidImplicitCast(_, _) => "invalid implicit cast".to_string(),
             ParseErrType::InvalidUnaryOperatorType(_) => "illegal type for unary expression".to_string(),
-            ParseErrType::IfBranchReturnMismatch(_, _) => "mismatched if return types".to_string(),
-            ParseErrType::MissingRequiredElse(_) => "if missing required else branch".to_string(),
+            ParseErrType::IfBranchReturnMismatch => "mismatched if return types".to_string(),
             ParseErrType::IllegalConditionType(_) => "illegal condition type".to_string(),
+            ParseErrType::ReturnNotAllowed => "illegal return".to_string(),
+            ParseErrType::ReturnValueNotAllowed => "unnecessary return value".to_string(),
+            ParseErrType::MismatchedReturnTypes(_, _) => "illegal type being returned".to_string(),
+            ParseErrType::ReturnValueRequired => "return missing value".to_string(),
+            ParseErrType::YieldNotAllowed => "illegal yield".to_string(),
+            ParseErrType::MismatchedYieldTypes(_, _) => "yield yielding mismatched type".to_string(),
+            ParseErrType::MissingReturn => "function without proper return".to_string(),
+            ParseErrType::LoopControlNotAllowed(s) => format!("illegal `{s}` statement"),
+            ParseErrType::MismatchedTypes(_, _, _) => "mismatched types".to_string(),
             ParseErrType::CompilerVersionAlpha => "be excited for the update!".to_string(),
         }
     }

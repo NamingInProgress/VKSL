@@ -68,8 +68,10 @@ struct Test {
     b: int[1];
 }
 
+uniform set=0 binding=0 myuniform: A;
+
 fn add_overflow(a: int b: int) -> int {
-    fn a() {}
+
 }
 
 let mutable: Test;

@@ -9,6 +9,10 @@ not appear to be in the mood to do them.
 This is a hobby project and I love compilers. I have not and will not use AI to
 both write code or even get ideas for stuff. Everything is done all by myself.
 
+# (NEW) bear is helping!
+
+im very happy to say that the vulkan volunteer is helping. we have been mostly working together in code with me session #keepcodewithmealive
+
 
 # Unstable features
 (mocking rust)
