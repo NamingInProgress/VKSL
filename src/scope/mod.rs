@@ -4,7 +4,7 @@ pub mod name_res;
 pub mod struct_res;
 pub mod builtins;
 pub mod const_eval;
-pub mod type_res;
+// pub mod type_res;
 
 use crate::parser;
 use crate::parser::ast::UniformType;
@@ -68,6 +68,7 @@ impl ResolvedScope {
 
 impl Debug for ResolvedScope {
     fn fmt(&self, f: &mut Formatter<'_>) -> Result<(), std::fmt::Error> {
+        // Debug::fmt(&self.by_name, f)
         f.write_str("<scope>")
     }
 }
@@ -250,6 +251,7 @@ pub struct FnSym {
     pub r_paren: TokCtx,
     pub arrow_tkn: Option<TokCtx>,
     pub return_type: Type,
+    pub on_struct: bool,
     pub scope: SharedScope
 }
 

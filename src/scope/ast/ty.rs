@@ -7,7 +7,7 @@ use crate::parser::ast::ty::PrimitiveType;
 use crate::scope::ast::expr::Expr;
 use crate::scope::ast::stmt::MethodDeclStmt;
 use crate::scope::{SharedScope, SymbolId};
-use crate::token::TokCtx;
+use crate::token::{TokCtx, TokCtxInner};
 
 pub type SharedType = Rc<RefCell<Type>>;
 
@@ -19,16 +19,17 @@ pub enum CastTarget {
     Bool,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+// TODO: once tokctx isnt stupid and fat remove the Box<> cuz it should be smaller enough
+#[derive(Clone, Debug)]
 pub enum Type {
     // ONLY used for 0 length array at initialization + void function return type
     Void,
     // ! type, only appears after type res
     Never,
     Primitive(PrimitiveRef),
-    ArrayOf(ArrayType),
+    ArrayOf(Box<ArrayType>),
     StructRef(StructRef),
-    StructDef(StructDef),
+    StructDef(Box<StructDef>),
     Tuple(TupleDef),
 }
 
@@ -36,7 +37,7 @@ impl From<PrimitiveType> for Type {
     fn from(value: PrimitiveType) -> Self {
         Type::Primitive(PrimitiveRef {
             ty: value,
-            tkn: TokCtx::empty(),
+            tkn: TokCtxInner::empty(),
         })
     }
 }
@@ -45,7 +46,7 @@ impl From<PrimitivePrimitiveType> for Type {
     fn from(value: PrimitivePrimitiveType) -> Self {
         Type::Primitive(PrimitiveRef {
             ty: value.into(),
-            tkn: TokCtx::empty(),
+            tkn: TokCtxInner::empty(),
         })
     }
 }
@@ -74,6 +75,21 @@ impl Type {
             _ => None
         }
     }
+
+    pub fn is_struct(&self) -> bool {
+        match self {
+            Type::StructRef(_) | Type::StructDef(_) => true,
+            _ => false
+        }
+    }
+
+    pub fn struct_id(&self) -> Option<SymbolId> {
+        match self {
+            Type::StructRef(s) => Some(s.sym),
+            Type::StructDef(s) => Some(s.sym),
+            _ => None,
+        }
+    }
 }
 
 impl Display for Type {
@@ -89,6 +105,24 @@ impl Display for Type {
         };
 
         f.write_str(&data)
+    }
+}
+
+impl PartialEq for Type {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            // idk if never should be equal or not, may change in the future
+            (Type::Never, _) | (_, Type::Never) => true,
+            (Type::Void, Type::Void) => true,
+            (Type::Primitive(a), Type::Primitive(b)) => a == b,
+            (Type::StructRef(a), Type::StructRef(b)) => a == b,
+            (Type::ArrayOf(a), Type::ArrayOf(b)) => a == b,
+            (Type::Tuple(a), Type::Tuple(b)) => a == b,
+            (Type::StructDef(a), Type::StructDef(b)) => a == b,
+            (Type::StructDef(a), Type::StructRef(b)) => a.sym == b.sym,
+            (Type::StructRef(a), Type::StructDef(b)) => a.sym == b.sym,
+            _ => false,
+        }
     }
 }
 

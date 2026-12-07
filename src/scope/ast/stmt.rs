@@ -15,7 +15,7 @@ trait Stmts2 {}
 #[enum_dispatch(Stmts2)]
 pub enum Stmt {
     If(IfStmt),
-    For(ForStmt),
+    For(Box<ForStmt>),
     While(WhileStmt),
     MethodDecl(MethodDeclStmt),
     VarDecl(VarDeclStmt),
@@ -86,7 +86,6 @@ pub struct MethodDeclStmt {
     pub symbol: SymbolId,
     pub scope: SharedScope,
     pub block: Box<Stmt>,
-    pub fn_static: Option<TokCtx>,
     pub pure: Option<TokCtx>,
 }
 

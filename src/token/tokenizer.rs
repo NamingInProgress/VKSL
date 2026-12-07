@@ -1,7 +1,7 @@
 use crate::token;
 use crate::token::Operator::*;
 use crate::token::TokenType::*;
-use crate::token::{Token, TokCtx};
+use crate::token::{Token, TokCtx, TokCtxInner};
 use itertools::PeekNth;
 use std::collections::VecDeque;
 use std::fmt::{Debug, Display, Formatter};
@@ -304,7 +304,7 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
 
                             return Some(Ok(Token {
                                 ty: raw,
-                                ctx: TokCtx {
+                                ctx: TokCtxInner {
                                     line: self.line,
                                     line_pos: start_pos,
                                     start_pos: global_start_pos,
@@ -316,7 +316,7 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
                                     merged_hist: None,
                                     merged_start: None,
                                     merged_end: None,
-                                },
+                                }.into(),
                             }));
                         }
                         c = self.inc()?;
@@ -430,7 +430,7 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
 
             return Some(Ok(Token {
                 ty: token_type,
-                ctx: TokCtx {
+                ctx: TokCtxInner {
                     line: self.line,
                     line_pos: start_pos,
                     start_pos: global_start_pos,
@@ -442,7 +442,7 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
                     merged_hist: None,
                     merged_start: None,
                     merged_end: None,
-                },
+                }.into(),
             }));
         }
     }
@@ -460,7 +460,7 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
             }
         }
 
-        TokCtx {
+        TokCtxInner {
             line: self.line,
             line_pos: self.start_pos,
             start_pos: self.global_start_pos,
@@ -472,7 +472,7 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
             merged_hist: None,
             merged_start: None,
             merged_end: None,
-        }
+        }.into()
     }
 
     pub fn next_raw(&mut self) -> std::result::Result<(char, TokCtx), TokenErr> {
@@ -491,7 +491,7 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
             } else { break; }
         }
 
-        let ctx = TokCtx {
+        let ctx = TokCtxInner {
             line: self.line,
             line_pos: start_pos,
             start_pos: global_start_pos,
@@ -503,7 +503,7 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
             merged_hist: None,
             merged_start: None,
             merged_end: None,
-        };
+        }.into();
 
         Ok((c, ctx))
     }
@@ -536,7 +536,7 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
             } else { break; }
         }
 
-        let ctx = TokCtx {
+        let ctx = TokCtxInner {
             line: self.line,
             line_pos: start_pos,
             start_pos: global_start_pos,
@@ -548,7 +548,7 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
             merged_hist: None,
             merged_start: None,
             merged_end: None,
-        };
+        }.into();
 
         Ok((buf, ctx))
     }

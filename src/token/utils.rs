@@ -246,6 +246,9 @@ macro_rules! T {
     (const) => {
         $crate::token::TokenType::Keyword($crate::token::Keyword::Const)
     };
+    (pure) => {
+        $crate::token::TokenType::Keyword($crate::token::Keyword::Pure)
+    };
 
     ($ident:ident) => {
         $crate::token::TokenType::Ident(stringify!($ident).to_string())

@@ -3,7 +3,7 @@ use crate::parser::ast::ty::Type;
 use crate::parser::err::TokenExpectation::*;
 use crate::parser::mods::{ModRule, Modifier, ModsUsage};
 use crate::parser::Parser;
-use crate::token::{Keyword, Operator, TokenType};
+use crate::token::{Keyword, Operator, TokCtx, TokenType};
 use crate::{parser, Te, T, critical_error};
 use mvutils::enum_val;
 use crate::parser::ast::{IncludeFlavour, IncludeStmt};
@@ -66,7 +66,11 @@ impl<I: Iterator<Item = char>> Parser<I> {
             Keyword::Uniform if top_level => self.parse_uniform_decl(),
             Keyword::PushConstants if top_level => self.parse_push_constants(),
             Keyword::Extension if top_level => self.parse_extension(),
-            Keyword::Fn => self.parse_method_decl(),
+            Keyword::Pure => {
+                let pure = Some(self.unwrap_next()?.ctx);
+                self.parse_method_decl(pure)
+            },
+            Keyword::Fn => self.parse_method_decl(None),
             Keyword::Struct => self.parse_struct(DefaultRuleset::default()),
             Keyword::Let => self.parse_var_decl(false),
             Keyword::Const => self.parse_var_decl(true),
@@ -437,27 +441,8 @@ impl<I: Iterator<Item = char>> Parser<I> {
         }
     }
 
-    pub fn parse_method_decl(&mut self) -> parser::Result<Stmt> {
+    pub fn parse_method_decl(&mut self, pure: Option<TokCtx>) -> parser::Result<Stmt> {
         let fn_tkn = self.expect_next(Te!(fn))?.ctx;
-
-        let mods = self.parse_mods()?;
-        let usage = ModsUsage::default()
-            .with_rule("pure", ModRule::OnceOr(Modifier::Pure))
-            .with_rule("static", ModRule::OnceOr(Modifier::Static))
-            .allow_static();
-        let resolved = self.validate_mods(mods, usage)?;
-
-        // i feel this could be better but idc the resmods are weird
-        let mut fn_static = None;
-        let mut pure = None;
-
-        for (m, ctx) in resolved.values() {
-            match *m {
-                Modifier::Static => fn_static = ctx.clone(),
-                Modifier::Pure => pure = ctx.clone(),
-                _ => {}
-            }
-        }
 
         let name = self.expect_ident()?;
         let mut params = vec![];
@@ -506,7 +491,6 @@ impl<I: Iterator<Item = char>> Parser<I> {
                 r_paren,
                 arrow_tkn,
                 return_type,
-                fn_static,
                 pure,
                 block: Box::new(block.into()),
                 symbol_id: None,
@@ -597,8 +581,14 @@ impl<I: Iterator<Item = char>> Parser<I> {
         let mut meths = vec![];
 
         while self.unwrap_peek()?.ty != T!('}') {
-            if let T!(fn) = self.unwrap_peek()?.ty {
-                let meth = self.parse_method_decl()?;
+            let peek = self.unwrap_peek()?.ty;
+            if let T!(fn) = peek {
+                let meth = self.parse_method_decl(None)?;
+                let meth = enum_val!(Stmt, meth, MethodDecl);
+                meths.push(meth);
+            } else if let T!(pure) = peek {
+                let pure = self.unwrap_next()?.ctx;
+                let meth = self.parse_method_decl(Some(pure))?;
                 let meth = enum_val!(Stmt, meth, MethodDecl);
                 meths.push(meth);
             } else {

@@ -199,7 +199,6 @@ pub struct AsExpr {
     pub expr: Box<Expr>,
     pub as_tkn: TokCtx,
     pub target_ty: Type,
-    pub ty: Option<Type>
 }
 
 #[derive(Clone, Debug)]

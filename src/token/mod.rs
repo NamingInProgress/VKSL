@@ -8,9 +8,12 @@ use crate::token::tokenizer::SlidingString;
 use mvutils_proc_macro::TryFromString;
 use std::path::PathBuf;
 
+pub type TokCtx = Box<TokCtxInner>;
+
 // TODO: big fat refactor: replace history token context with Arc<Mutex<String>> in Compiler which contains history, TokCtx has indices
+// ULTRA TODO: this shit ate up like the whole stack with a simple program, DESEPARTELY needs a rewrite!!!!!
 #[derive(Clone, PartialEq)]
-pub struct TokCtx {
+pub struct TokCtxInner {
     pub line: u32,
     pub line_pos: u32,
     pub start_pos: u32,
@@ -25,9 +28,9 @@ pub struct TokCtx {
     pub merged_end: Option<String>,
 }
 
-impl TokCtx {
-    pub fn empty() -> Self {
-        TokCtx {
+impl TokCtxInner {
+    pub fn empty() -> TokCtx {
+        TokCtxInner {
             line: 0,
             line_pos: 0,
             start_pos: 0,
@@ -39,10 +42,10 @@ impl TokCtx {
             merged_hist: None,
             merged_start: None,
             merged_end: None,
-        }
+        }.into()
     }
 
-    pub fn merge(start: TokCtx, end: TokCtx) -> Self {
+    pub fn merge(start: TokCtx, end: TokCtx) -> TokCtx {
         const HALF_LIMIT: usize = 24;
         const FULL_LIMIT: usize = HALF_LIMIT * 2 + 2;
 
@@ -230,7 +233,7 @@ impl TokCtx {
         if let Some(token) = combined_token {
             let (merged_start, merged_end) = make_token_parts(&token);
 
-            return TokCtx {
+            return TokCtxInner {
                 line: start.line,
                 line_pos: start.line_pos,
                 start_pos: start.start_pos,
@@ -242,7 +245,7 @@ impl TokCtx {
                 merged_hist,
                 merged_start: Some(merged_start),
                 merged_end,
-            };
+            }.into();
         }
 
         let start_edge = if let Some(s) = start.merged_start.clone() {
@@ -281,7 +284,7 @@ impl TokCtx {
             )
         };
 
-        TokCtx {
+        TokCtxInner {
             line: start.line,
             line_pos: start.line_pos,
             start_pos: start.start_pos,
@@ -293,7 +296,7 @@ impl TokCtx {
             merged_hist: Some(merged_hist.unwrap_or_default()),
             merged_start: Some(merged_start),
             merged_end,
-        }
+        }.into()
     }
 
     pub fn get_parts(&self) -> (Option<String>, String, String, String) {

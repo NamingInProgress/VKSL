@@ -108,6 +108,7 @@ pub fn make_fn(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast:
         r_paren: stmt.r_paren,
         arrow_tkn: stmt.arrow_tkn,
         return_type,
+        on_struct: false,
         scope: fn_scope.clone(),
     });
 
@@ -226,19 +227,48 @@ fn make_struct(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast:
 
     let mut methods = vec![];
     let mut method_decls = vec![];
-    for mut method in stmt.methods {
-        let Some(f_id) = method.symbol_id else { critical_error!() };
-        let fn_static = method.fn_static.take();
-        let pure = method.pure.take();
-        let (scope, block) = make_fn(f_id, &struct_scope, method)?;
-        methods.push(f_id);
+    for method in stmt.methods {
+        let Some(fn_scope) = method.fut_scope else { critical_error!() };
+
+        let r_struct_scope = &struct_scope;
+        let mut params = vec![];
+        for p in method.params {
+            let param_id = make_symbol(p.name.clone(), SymbolSpecies::Ident, &fn_scope, move |id| {
+                Ok(Symbol::FnParam(FnParamSym {
+                    id,
+                    name: Ident::convert(p.name, id),
+                    colon_tkn: p.colon_tkn,
+                    ty: conv_type(p.ty, r_struct_scope)?,
+                    comma_tkn: p.comma_tkn,
+                }))
+            })?;
+
+            params.push(param_id);
+        }
+
+        let block = Box::new(conv_stmt(*method.block, &fn_scope)?);
+        let return_type = conv_type_opt(method.return_type, r_struct_scope)?.unwrap_or(Type::Void);
+
+        let symbol = make_symbol(method.name.clone(), SymbolSpecies::Fn, &struct_scope, |id| Ok(Symbol::Function(FnSym {
+            id,
+            fn_tkn: method.fn_tkn,
+            name: Ident::convert(method.name, id),
+            l_paren: method.l_paren,
+            params,
+            r_paren: method.r_paren,
+            arrow_tkn: method.arrow_tkn,
+            return_type,
+            on_struct: true,
+            scope: fn_scope.clone(),
+        })))?;
+
+        methods.push(symbol);
         method_decls.push(MethodDeclStmt {
             symbol,
-            scope,
-            block: Box::new(block),
-            fn_static,
-            pure,
-        })
+            scope: fn_scope,
+            block,
+            pure: method.pure,
+        });
     }
 
     let guard = current_scope.borrow_mut();
@@ -345,7 +375,7 @@ pub fn conv_stmt(stmt: PStmt, current_scope: &SharedScope) -> Result<Stmt> {
                 r_paren: s.r_paren,
                 block: Box::new(block),
                 scope: for_scope,
-            })
+            }.into())
         }
         PStmt::While(s) => {
             let cond =  conv_expr(s.cond, current_scope)?;
@@ -361,14 +391,12 @@ pub fn conv_stmt(stmt: PStmt, current_scope: &SharedScope) -> Result<Stmt> {
         }
         PStmt::MethodDecl(mut s) => {
             let Some(symbol) = s.symbol_id else { critical_error!() };
-            let fn_static = s.fn_static.take();
             let pure = s.pure.take();
             let (scope, block) = make_fn(symbol, current_scope, s)?;
             Stmt::MethodDecl(MethodDeclStmt {
                 symbol,
                 scope,
                 block: Box::new(block),
-                fn_static,
                 pure,
             })
         }
@@ -658,7 +686,7 @@ pub fn conv_expr(expr: PExpr, current_scope: &SharedScope) -> Result<Expr> {
             Expr::Block(BlockExpr {
                 open_tkn: e.open_tkn,
                 scope,
-                stmts: stmts,
+                stmts,
                 close_tkn: e.close_tkn,
                 ty: None,
             })
@@ -691,11 +719,10 @@ pub fn conv_expr(expr: PExpr, current_scope: &SharedScope) -> Result<Expr> {
             for (expr, tkn) in e.args {
                 args.push((conv_expr(expr, current_scope)?, tkn))
             }
-            
 
             Expr::AccessFnCall(AccessFnCallExpr {
                 parent: Box::new(conv_expr(*e.parent, current_scope)?),
-                ident: resolve_ident(e.ident, current_scope, SymbolSpecies::Fn)?,
+                ident: resolve_access(e.ident, current_scope),
                 open_tkn: e.open_tkn,
                 args,
                 close_tkn: e.close_tkn,
@@ -712,8 +739,7 @@ pub fn conv_expr(expr: PExpr, current_scope: &SharedScope) -> Result<Expr> {
             Expr::As(AsExpr {
                 expr: Box::new(conv_expr(*s.expr, current_scope)?),
                 as_tkn: s.as_tkn,
-                target_ty: conv_type(s.ty, current_scope)?,
-                ty: None
+                target_ty: conv_type(s.ty, current_scope)?
             })
         }
         PExpr::Construct(s) => {
@@ -789,7 +815,7 @@ pub fn conv_type(ty: PType, current_scope: &SharedScope) -> Result<Type> {
                 default_size: arr.default_size,
                 default_size_tkn: arr.default_size_tkn,
                 default_kw_tkn: arr.default_kw_tkn,
-            })
+            }.into())
         }
         PType::TupleOf(tup) => {
             let mut types = Vec::with_capacity(tup.types.len());
@@ -820,7 +846,7 @@ pub fn conv_type(ty: PType, current_scope: &SharedScope) -> Result<Type> {
                 brace2_tkn,
 
                 debug_name,
-            })
+            }.into())
         }
     })
 }

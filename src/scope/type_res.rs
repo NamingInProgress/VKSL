@@ -6,7 +6,7 @@ use crate::scope::ast::{Ast, Literal};
 use crate::scope::ast::expr::{BinExpr, Expr, LitExpr, UnaryExpr};
 use crate::scope::ast::stmt::{MethodDeclStmt, Stmt};
 use crate::scope::ast::ty::Type;
-use crate::token::{Operator, TokCtx};
+use crate::token::{Operator, TokCtx, TokCtxInner};
 use crate::{parser, symbol};
 
 
@@ -18,6 +18,7 @@ pub struct ITypeResolver {
     yielded: bool,
     yield_ty: Option<Type>,
     this_allowed: bool,
+    this_types: Vec<SymbolId>,
     in_loop: bool,
     loop_interrputed: bool,
 }
@@ -66,6 +67,7 @@ impl ITypeResolver {
             yielded: false,
             yield_ty: None,
             this_allowed: false,
+            this_types: vec![],
             in_loop: false,
             loop_interrputed: false,
         }
@@ -205,7 +207,7 @@ impl ITypeResolver {
             Stmt::If(i) => {
                 let ty = self.handle_expr(&mut i.cond, scope)?;
 
-                ensure_cond!(ty, TokCtx::merge(i.l_paren.clone(), i.r_paren.clone()));
+                ensure_cond!(ty, TokCtxInner::merge(i.l_paren.clone(), i.r_paren.clone()));
 
                 debug_assert!(!self.yielded); // i cannot imagine this being false
                 debug_assert!(!self.returned);
@@ -232,7 +234,7 @@ impl ITypeResolver {
             Stmt::For(f) => {
                 opt_expr!(f.start_cond, &f.scope);
                 opt_expr!(f.cond, &f.scope; ty => {
-                    ensure_cond!(ty, TokCtx::merge(f.semi1_tkn.clone(), f.semi2_tkn.clone()));
+                    ensure_cond!(ty, TokCtxInner::merge(f.semi1_tkn.clone(), f.semi2_tkn.clone()));
                 });
                 opt_expr!(f.after_run, &f.scope);
 
@@ -257,7 +259,7 @@ impl ITypeResolver {
             Stmt::While(w) => {
                 let ty = self.handle_expr(&mut w.cond, scope)?;
 
-                ensure_cond!(ty, TokCtx::merge(w.l_paren.clone(), w.r_paren.clone()));
+                ensure_cond!(ty, TokCtxInner::merge(w.l_paren.clone(), w.r_paren.clone()));
 
                 debug_assert!(!self.yielded);
                 debug_assert!(!self.returned);
@@ -276,7 +278,12 @@ impl ITypeResolver {
                 self.loop_interrputed = false;
                 self.in_loop = prev_loop;
             }
-            Stmt::MethodDecl(s) => self.handle_method_decl(s, scope)?,
+            Stmt::MethodDecl(s) => {
+                let prev_this = self.this_allowed;
+                self.this_allowed = false;
+                self.handle_method_decl(s, scope)?;
+                self.this_allowed = prev_this;
+            },
             Stmt::VarDecl(v) => {
                 symbol!((scope => v.symbol) as mut Variable, sym => {
                     opt_expr!(sym.init; ty => {
@@ -285,7 +292,7 @@ impl ITypeResolver {
                                 return Err(ParseErr {
                                     ty: ParseErrType::MismatchedTypes(sym.name.val.clone(), expected.clone(), ty.clone()),
                                     ctx: sym.eq_tkn.clone().unwrap(),
-                                    hint: Some(format!("consider changing type of the variable: `let {}: {} {};`", sym.name.val, ty, TokCtx::merge(sym.eq_tkn.clone().unwrap(), sym.semi_tkn.clone()))),
+                                    hint: Some(format!("consider changing type of the variable: `let {}: {} {};`", sym.name.val, ty, TokCtxInner::merge(sym.eq_tkn.clone().unwrap(), sym.semi_tkn.clone()))),
                                 });
                             }
                         } else {
@@ -327,9 +334,14 @@ impl ITypeResolver {
             Stmt::Uniform(_) => {}
 
             Stmt::Struct(s) => {
+                let prev_this = self.this_allowed;
+                self.this_allowed = true;
+                self.this_types.push(s.symbol);
                 for method in &mut s.methods {
                     self.handle_method_decl(method, &s.scope)?;
                 }
+                self.this_allowed = prev_this;
+                self.this_types.pop();
             }
             Stmt::Block(b) => {
                 debug_assert!(!self.yielded);
@@ -420,7 +432,9 @@ impl ITypeResolver {
             Expr::Unary(a) => self.handle_un_op(a, scope),
             Expr::Binary(b) => self.handle_bin_op(b, scope),
             Expr::FnCall(_) => {}
-            Expr::BuiltinFnCall(_) => {}
+            Expr::BuiltinFnCall(_) => {
+                // oh no
+            }
             Expr::Access(_) => {}
             Expr::Variable(_) => {}
             Expr::Literal(_) => {}
@@ -551,6 +565,9 @@ impl ITypeResolver {
     fn handle_un_op(&mut self, expr: &mut UnaryExpr, scope: &SharedScope) -> parser::Result<Type> {
         let ty = self.handle_expr(&mut expr.expr, scope)?;
         expr.ty = Some(ty.clone());
+        if ty == Type::Never {
+            return Ok(Type::Never);
+        }
 
         match &expr.op {
             Operator::Minus => {
@@ -572,7 +589,15 @@ impl ITypeResolver {
 
     fn handle_bin_op(&mut self, expr: &mut BinExpr, scope: &SharedScope) -> parser::Result<Type> {
         let lhs_ty = self.handle_expr(&mut expr.lhs, scope)?;
+        if lhs_ty == Type::Never {
+            expr.ty = Some(lhs_ty);
+            return Ok(Type::Never);
+        }
         let rhs_ty = self.handle_expr(&mut expr.rhs, scope)?;
+        if rhs_ty == Type::Never {
+            expr.ty = Some(rhs_ty);
+            return Ok(Type::Never);
+        }
         // TODO: fix this because like what if you have f32 == i32, thats valid and the type should be bool lmao
         expr.ty = Some(lhs_ty.clone());
 

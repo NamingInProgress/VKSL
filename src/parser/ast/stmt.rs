@@ -100,7 +100,6 @@ pub struct MethodDeclStmt {
 
     pub symbol_id: Option<SymbolId>,
     pub fut_scope: Option<SharedScope>,
-    pub fn_static: Option<TokCtx>,
     pub pure: Option<TokCtx>,
 }
 

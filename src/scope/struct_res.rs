@@ -16,6 +16,15 @@ type Result<T> = parser::Result<T>;
 // TODO: VERY IMPORANT: currently structs with functions fuck themselves very very hard, this needs to be changed
 fn handle_struct(stmt: &mut StructStmt, scope: &SharedScope) -> Result<()> {
     let struct_scope = ResolvedScope::with_parent(scope.clone());
+
+    for method in &mut stmt.methods {
+        handle_fn(method, &struct_scope)?;
+    }
+
+    for field in &mut stmt.fields {
+        handle_type(&mut field.ty, &struct_scope)?;
+    }
+
     stmt.fut_scope = Some(struct_scope);
 
     let name = stmt.name.val.clone();
@@ -46,6 +55,12 @@ fn handle_struct(stmt: &mut StructStmt, scope: &SharedScope) -> Result<()> {
 
 fn handle_fn(stmt: &mut MethodDeclStmt, scope: &SharedScope) -> Result<()> {
     let fn_scope = ResolvedScope::with_parent(scope.clone());
+
+    if let Some(ty) = &mut stmt.return_type {
+        handle_type(ty, &fn_scope)?;
+    }
+    handle_stmt(&mut stmt.block, &fn_scope)?;
+
     stmt.fut_scope = Some(fn_scope);
 
     let name = stmt.name.val.clone();
@@ -145,10 +160,6 @@ fn handle_stmt(stmt: &mut PStmt, scope: &SharedScope) -> Result<()> {
         }
         PStmt::MethodDecl(s) => {
             handle_fn(s, scope)?;
-            if let Some(ty) = &mut s.return_type {
-                handle_type(ty, scope)?;
-            }
-            handle_stmt(&mut s.block, scope)?;
         }
         PStmt::VarDecl(s) => {
             if s.cnst {
@@ -177,8 +188,6 @@ fn handle_stmt(stmt: &mut PStmt, scope: &SharedScope) -> Result<()> {
             handle_type(&mut s.ty, scope)?;
         }
         PStmt::Struct(s) => {
-
-
             handle_struct(s, scope)?;
         }
         PStmt::Block(s) => {
