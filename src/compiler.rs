@@ -10,6 +10,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use crate::scope::type_res::ITypeResolver;
 
 #[macro_export]
 macro_rules! critical_error {
@@ -59,9 +60,12 @@ impl VkslCompiler {
 
         let global_scope = struct_res::handle_ast(&mut ast)?;
         let ast = name_res::conv_ast(ast, global_scope.clone())?;
-        let const_evaled = const_eval::collapse_constants(ast, &global_scope)?;
+        let mut const_evaled = const_eval::collapse_constants(ast, &global_scope)?;
 
         // type eval
+
+        let mut type_eval = ITypeResolver::new();
+        type_eval.resolve_types(&mut const_evaled, &global_scope)?;
 
         for stmt in const_evaled {
             println!("{stmt:#?}");

@@ -146,16 +146,27 @@ fn handle_stmt(stmt: &mut PStmt, scope: &SharedScope) -> Result<()> {
     match stmt {
         PStmt::For(s) => {
             let for_scope = ResolvedScope::with_parent(scope.clone());
+            if let Some(expr) = &mut s.start_cond {
+                handle_expr(expr, &for_scope)?;
+            }
+            if let Some(expr) = &mut s.cond {
+                handle_expr(expr, &for_scope)?;
+            }
+            if let Some(expr) = &mut s.after_run {
+                handle_expr(expr, &for_scope)?;
+            }
             handle_stmt(&mut s.block, &for_scope)?;
             s.fut_scope = Some(for_scope);
         }
         PStmt::If(s) => {
+            handle_expr(&mut s.cond, scope)?;
             handle_stmt(&mut s.branch, scope)?;
             if let Some(else_branch) = &mut s.else_branch {
                 handle_stmt(else_branch, scope)?;
             }
         }
         PStmt::While(s) => {
+            handle_expr(&mut s.cond, scope)?;
             handle_stmt(&mut s.block, scope)?;
         }
         PStmt::MethodDecl(s) => {
@@ -294,6 +305,7 @@ fn handle_expr(expr: &mut PExpr, scope: &SharedScope) -> Result<()> {
             handle_type(&mut e.ty, scope)?;
         }
         PExpr::If(s) => {
+            handle_expr(&mut s.cond, scope)?;
             handle_stmt(&mut s.branch, scope)?;
             handle_stmt(&mut s.else_branch, scope)?;
         }

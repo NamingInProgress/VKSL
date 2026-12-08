@@ -778,6 +778,7 @@ pub fn conv_expr(expr: PExpr, current_scope: &SharedScope) -> Result<Expr> {
                 branch: Box::new(branch),
                 else_tkn: s.else_tkn,
                 else_branch: Box::new(conv_stmt(*s.else_branch, current_scope)?),
+                ty: None,
             })
         }
     })

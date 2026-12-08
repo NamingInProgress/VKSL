@@ -13,6 +13,8 @@ both write code or even get ideas for stuff. Everything is done all by myself.
 
 im very happy to say that the vulkan volunteer is helping. we have been mostly working together in code with me session #keepcodewithmealive
 
+Nevermind he is back to being on vacation from helping me :(
+
 
 # Unstable features
 (mocking rust)

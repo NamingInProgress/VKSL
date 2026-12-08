@@ -235,4 +235,5 @@ pub struct IfExpr {
     pub branch: Box<Stmt>,
     pub else_tkn: TokCtx,
     pub else_branch: Box<Stmt>,
+    pub ty: Option<Type>,
 }

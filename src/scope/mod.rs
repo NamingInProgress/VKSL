@@ -4,7 +4,7 @@ pub mod name_res;
 pub mod struct_res;
 pub mod builtins;
 pub mod const_eval;
-// pub mod type_res;
+pub mod type_res;
 
 use crate::parser;
 use crate::parser::ast::UniformType;

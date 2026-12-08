@@ -112,6 +112,7 @@ impl PartialEq for Type {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             // idk if never should be equal or not, may change in the future
+            // addendum: this fixes `return { return 0; };` from failing, so true seems like a good idea
             (Type::Never, _) | (_, Type::Never) => true,
             (Type::Void, Type::Void) => true,
             (Type::Primitive(a), Type::Primitive(b)) => a == b,

@@ -23,10 +23,6 @@ pub fn __inner_map3<const N: usize, T, U, V, R, F: Fn(T, U, V) -> R>(a: [T; N], 
     a.into_iter().zip(b.into_iter()).zip(c.into_iter()).map(|((a, b), c)| f(a, b, c)).collect_array::<N>().unwrap()
 }
 
-pub fn identity_copy<T: Copy>(t: &T) -> T {
-    *t
-}
-
 pub fn collapse_constants(mut ast: Ast, scope: &SharedScope) -> parser::Result<Ast> {
     let mut new_ast = Vec::with_capacity(ast.len());
     for stmt in ast {
@@ -1043,7 +1039,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
     }
 }
 
-// temporarily out of service
+// temporarily out of service (genuinely not sure what this was intended for :wilted_rose:)
 fn extract_const(value: Expr, token: TokCtx) -> parser::Result<LitExpr> {
     if let Expr::Literal(lit) = value {
         Ok(lit)

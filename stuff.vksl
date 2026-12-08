@@ -1,37 +1,54 @@
-output outColor: vec4;
+//output outColor: vec4;
+//
+//fn vert() {
+//    let point: struct Point {
+//        x: f32;
+//        y: f32;
+//        z: f32;
+//
+//        fn abs_squared() -> f32 {
+//            let yy: struct Square {
+//                val: f32;
+//
+//                fn eval() -> f32 {
+//                    return val * val;
+//                }
+//            } = Square {
+//                val: this.y
+//            };
+//
+//            let zz = Square {
+//                val: z
+//            }.eval();
+//
+//            return this.x * x + yy.eval() + zz;
+//        }
+//
+//        fn abs() -> f32 {
+//            return sqrt(abs_squared());
+//        }
+//    } = Point {
+//        x: 0.0,
+//        y: 1.0,
+//        z: 0.0
+//    };
+//
+//    outColor.z = point.abs();
+//}
 
-fn vert() {
-    let point: struct Point {
-        x: f32;
-        y: f32;
-        z: f32;
-
-        fn abs_squared() -> f32 {
-            let yy: struct Square {
-                val: f32;
-
-                fn eval() -> f32 {
-                    return val * val;
-                }
-            } = Square {
-                val: this.y
-            };
-
-            let zz = Square {
-                val: z
-            }.eval();
-
-            return this.x * x + yy.eval() + zz;
+// i mean this is just very normal code exactly like what i write every day
+fn a() -> int {
+    for (;;{ return 0; }) {
+        if ({ break; }) {
+            let a = 10;
         }
+    }
 
-        fn abs() -> f32 {
-            return sqrt(abs_squared());
-        }
-    } = Point {
-        x: 0.0,
-        y: 1.0,
-        z: 0.0
+    let a, b = if ({ return 5; }) {
+        yield 10;
+    } else {
+        yield { return 0; };
     };
 
-    outColor.z = point.abs();
+    return { return 0; };
 }

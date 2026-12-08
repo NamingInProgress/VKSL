@@ -4,9 +4,9 @@ use crate::parser::err::{ParseErr, ParseErrType};
 use crate::scope::{SharedScope, SymbolId};
 use crate::scope::ast::{Ast, Literal};
 use crate::scope::ast::expr::{BinExpr, Expr, LitExpr, UnaryExpr};
-use crate::scope::ast::stmt::{MethodDeclStmt, Stmt};
+use crate::scope::ast::stmt::{ExprStmt, MethodDeclStmt, Stmt};
 use crate::scope::ast::ty::Type;
-use crate::token::{Operator, TokCtx, TokCtxInner};
+use crate::token::{Operator, TokCtx};
 use crate::{parser, symbol};
 
 
@@ -122,9 +122,9 @@ impl ITypeResolver {
             };
         }
 
-        macro_rules! ensure_cond {
+        macro_rules! ensure_cond_strict {
             ($ty:ident, $ctx:expr) => {
-                if $ty != PrimitiveType::Bool.into() {
+                if matches!($ty, Type::Never) || $ty != PrimitiveType::Bool.into() {
                     return Err(ParseErr {
                         ty: ParseErrType::IllegalConditionType($ty),
                         ctx: $ctx,
@@ -134,6 +134,26 @@ impl ITypeResolver {
             };
         }
 
+        macro_rules! ensure_cond {
+            ($ty:ident, $ctx:expr, $expr:expr, $tok:expr) => {
+                if matches!($ty, Type::Never) {
+                    *stmt = Stmt::Expr(ExprStmt {
+                            expr: $expr,
+                            semi_tkn: $tok,
+                        });
+                        return Ok(());
+                }
+                if matches!($ty, Type::Never) || $ty != PrimitiveType::Bool.into() {
+                    return Err(ParseErr {
+                        ty: ParseErrType::IllegalConditionType($ty),
+                        ctx: $ctx,
+                        hint: Some("conditions must always resolve to a boolean".to_string()),
+                    });
+                }
+            };
+        }
+
+        // TODO: implicit number casts need implementing for yield and return + variable assignment
         match stmt {
 
             Stmt::Return(r) => {
@@ -189,6 +209,14 @@ impl ITypeResolver {
 
                 let ty = self.handle_expr(&mut y.expr, scope)?;
 
+                if matches!(ty, Type::Never) {
+                    *stmt = Stmt::Expr(ExprStmt {
+                        expr: y.expr.clone(),
+                        semi_tkn: y.semi_tkn.clone(),
+                    });
+                    return Ok(());
+                }
+
                 if let Some(previous_yield) = &self.yield_ty {
                     if &ty != previous_yield {
                         return Err(ParseErr {
@@ -207,7 +235,7 @@ impl ITypeResolver {
             Stmt::If(i) => {
                 let ty = self.handle_expr(&mut i.cond, scope)?;
 
-                ensure_cond!(ty, TokCtxInner::merge(i.l_paren.clone(), i.r_paren.clone()));
+                ensure_cond!(ty, TokCtx::merge(i.l_paren.clone(), i.r_paren.clone()), i.cond.clone(), i.r_paren.clone());
 
                 debug_assert!(!self.yielded); // i cannot imagine this being false
                 debug_assert!(!self.returned);
@@ -232,15 +260,29 @@ impl ITypeResolver {
                 });
             }
             Stmt::For(f) => {
-                opt_expr!(f.start_cond, &f.scope);
-                opt_expr!(f.cond, &f.scope; ty => {
-                    ensure_cond!(ty, TokCtxInner::merge(f.semi1_tkn.clone(), f.semi2_tkn.clone()));
+                opt_expr!(f.start_cond, &f.scope; ty => {
+                    if matches!(ty, Type::Never) {
+                        *stmt = Stmt::Expr(ExprStmt {
+                            expr: f.start_cond.take().unwrap(),
+                            semi_tkn: f.semi1_tkn.clone(),
+                        });
+                        return Ok(());
+                    }
                 });
-                opt_expr!(f.after_run, &f.scope);
+
+                opt_expr!(f.cond, &f.scope; ty => {
+                    ensure_cond!(ty, TokCtx::merge(f.semi1_tkn.clone(), f.semi2_tkn.clone()), f.cond.take().unwrap(), f.semi2_tkn.clone());
+                });
 
                 debug_assert!(!self.yielded);
                 debug_assert!(!self.returned);
                 debug_assert!(!self.loop_interrputed);
+
+                opt_expr!(f.after_run, &f.scope);
+
+                self.yielded = false;
+                self.returned = false;
+                self.loop_interrputed = false;
 
                 let prev_loop = self.in_loop;
                 self.in_loop = true;
@@ -259,7 +301,7 @@ impl ITypeResolver {
             Stmt::While(w) => {
                 let ty = self.handle_expr(&mut w.cond, scope)?;
 
-                ensure_cond!(ty, TokCtxInner::merge(w.l_paren.clone(), w.r_paren.clone()));
+                ensure_cond!(ty, TokCtx::merge(w.l_paren.clone(), w.r_paren.clone()), w.cond.clone(), w.r_paren.clone());
 
                 debug_assert!(!self.yielded);
                 debug_assert!(!self.returned);
@@ -287,12 +329,20 @@ impl ITypeResolver {
             Stmt::VarDecl(v) => {
                 symbol!((scope => v.symbol) as mut Variable, sym => {
                     opt_expr!(sym.init; ty => {
-                        if ty != Type::Never && let Some(expected) = sym.ty.as_ref() {
+                        if matches!(ty, Type::Never) {
+                            *stmt = Stmt::Expr(ExprStmt {
+                                expr: sym.init.take().unwrap(),
+                                semi_tkn: sym.semi_tkn.clone(),
+                            });
+                            // ok like we should NEVER access this but im paranoid
+                            sym.ty = Some(Type::Never);
+                            return Ok(());
+                        } else if let Some(expected) = sym.ty.as_ref() {
                             if &ty != expected {
                                 return Err(ParseErr {
                                     ty: ParseErrType::MismatchedTypes(sym.name.val.clone(), expected.clone(), ty.clone()),
                                     ctx: sym.eq_tkn.clone().unwrap(),
-                                    hint: Some(format!("consider changing type of the variable: `let {}: {} {};`", sym.name.val, ty, TokCtxInner::merge(sym.eq_tkn.clone().unwrap(), sym.semi_tkn.clone()))),
+                                    hint: Some(format!("consider changing type of the variable: `let {}: {} {};`", sym.name.val, ty, TokCtx::merge(sym.eq_tkn.clone().unwrap(), sym.semi_tkn.clone()))),
                                 });
                             }
                         } else {
@@ -325,7 +375,8 @@ impl ITypeResolver {
                 self.loop_interrputed = true;
             }
 
-            // skipped yay!
+            // skipped yay! (actually not i have to do typechecks)
+            // TODO: check types are valid for spriv
             Stmt::Extension(_) => {}
             Stmt::Input(_) => {}
             Stmt::Output(_) => {}
@@ -368,16 +419,30 @@ impl ITypeResolver {
                 b.stmts = new_stmts;
             }
             Stmt::Compound(c) => {
-                for s in &mut c.components {
-                    self.handle_stmt(s, scope)?;
+                // these fuckass expression blocks being able to halt the program means we cant even skip this
+                debug_assert!(!self.yielded);
+                debug_assert!(!self.returned);
+                debug_assert!(!self.loop_interrputed);
+
+                let mut new_stmts = Vec::with_capacity(c.components.len());
+                for mut stmt in c.components.drain(..) {
+                    self.handle_stmt(&mut stmt, scope)?;
+                    new_stmts.push(stmt);
+
+                    if self.yielded || self.returned || self.loop_interrputed {
+                        break;
+                    }
                 }
+                c.components = new_stmts;
             }
             Stmt::Expr(e) => {
                 self.handle_expr(&mut e.expr, scope)?;
             }
 
             // ah the OH SO USEFUL semicolon expression which somehow STILL exists in this fuckass ast lmao
-            Stmt::Semi(_) => {}
+            Stmt::Semi(_) => {
+                //  guys but what if this semicolon expression halts the program?!?!?
+            }
         }
 
         Ok(())
@@ -430,28 +495,31 @@ impl ITypeResolver {
     fn handle_expr(&mut self, expr: &mut Expr, scope: &SharedScope) -> parser::Result<Type> {
         match expr {
             Expr::Unary(a) => self.handle_un_op(a, scope),
-            Expr::Binary(b) => self.handle_bin_op(b, scope),
-            Expr::FnCall(_) => {}
-            Expr::BuiltinFnCall(_) => {
-                // oh no
+            // Expr::Binary(b) => self.handle_bin_op(b, scope),
+            // Expr::FnCall(_) => {}
+            // Expr::BuiltinFnCall(_) => {
+            //     // oh no
+            // }
+            // Expr::Access(_) => {}
+            // Expr::Variable(_) => {}
+            Expr::Literal(l) => {
+                l.ty = Some(l.lit.ty());
+                Ok(l.lit.ty())
             }
-            Expr::Access(_) => {}
-            Expr::Variable(_) => {}
-            Expr::Literal(_) => {}
-            Expr::Index(_) => {}
-            Expr::Ternary(_) => {}
-            Expr::PreFix(_) => {}
-            Expr::PostFix(_) => {}
-            Expr::Tuple(_) => {}
-            Expr::Array(_) => {}
-            Expr::Assign(_) => {}
-            Expr::Nonuniform(_) => {}
-            Expr::TupleAccess(_) => {}
-            Expr::AccessFnCall(_) => {}
-            Expr::This(_) => {}
-            Expr::As(_) => {}
-            Expr::Construct(_) => {}
-            Expr::Constructor(_) => {}
+            // Expr::Index(_) => {}
+            // Expr::Ternary(_) => {}
+            // Expr::PreFix(_) => {}
+            // Expr::PostFix(_) => {}
+            // Expr::Tuple(_) => {}
+            // Expr::Array(_) => {}
+            // Expr::Assign(_) => {}
+            // Expr::Nonuniform(_) => {}
+            // Expr::TupleAccess(_) => {}
+            // Expr::AccessFnCall(_) => {}
+            // Expr::This(_) => {}
+            // Expr::As(_) => {}
+            // Expr::Construct(_) => {}
+            // Expr::Constructor(_) => {}
             Expr::Block(b) => {
                 if (self.returned || self.loop_interrputed) {
                     return Ok(Type::Never);
@@ -495,14 +563,22 @@ impl ITypeResolver {
                 self.yield_ty = prev_yield;
                 self.yielded = false;
 
+                b.ty = Some(ty.clone());
+
                 Ok(ty)
             }
             Expr::If(i) => {
-                if (self.returned || self.loop_interrputed) {
+                if self.returned || self.loop_interrputed {
                     return Ok(Type::Never);
                 }
 
                 let ty = self.handle_expr(&mut i.cond, scope)?;
+
+                if matches!(ty, Type::Never) {
+                    *expr = *i.cond.clone();
+                    return Ok(Type::Never);
+                }
+
                 if ty != PrimitiveType::Bool.into() {
                     return Err(ParseErr {
                         ty: ParseErrType::IllegalConditionType(ty),
@@ -556,8 +632,11 @@ impl ITypeResolver {
                 self.yield_ty = prev_yield;
                 self.yielded = false;
 
+                i.ty = Some(ty.clone());
+
                 Ok(ty)
             }
+            _ => todo!()
         }
     }
 
@@ -565,7 +644,7 @@ impl ITypeResolver {
     fn handle_un_op(&mut self, expr: &mut UnaryExpr, scope: &SharedScope) -> parser::Result<Type> {
         let ty = self.handle_expr(&mut expr.expr, scope)?;
         expr.ty = Some(ty.clone());
-        if ty == Type::Never {
+        if matches!(ty, Type::Never) {
             return Ok(Type::Never);
         }
 
@@ -587,98 +666,98 @@ impl ITypeResolver {
         }
     }
 
-    fn handle_bin_op(&mut self, expr: &mut BinExpr, scope: &SharedScope) -> parser::Result<Type> {
-        let lhs_ty = self.handle_expr(&mut expr.lhs, scope)?;
-        if lhs_ty == Type::Never {
-            expr.ty = Some(lhs_ty);
-            return Ok(Type::Never);
-        }
-        let rhs_ty = self.handle_expr(&mut expr.rhs, scope)?;
-        if rhs_ty == Type::Never {
-            expr.ty = Some(rhs_ty);
-            return Ok(Type::Never);
-        }
-        // TODO: fix this because like what if you have f32 == i32, thats valid and the type should be bool lmao
-        expr.ty = Some(lhs_ty.clone());
-
-        macro_rules! check_primitives_both_eq {
-            (
-                $lhs_ty:ident,
-                $rhs_ty:ident,
-                $ctx:expr,
-                $inner_hint:literal,
-                $hint:literal,
-                ($($t:ident),*)
-            ) => {{
-                let l = check_primitives!(lhs_ty, expr.op_tkn.clone(), "Try using a boolean type", (Bool, BVec2, BVec3, BVec4))?;
-                let r = check_primitives!(rhs_ty, expr.op_tkn.clone(), "Try using a boolean type", (Bool, BVec2, BVec3, BVec4))?;
-
-                if l != r {
-                    return Err(ParseErr {
-                        ty: ParseErrType::InvalidBinaryOperationForTypes(l, r, expr.op),
-                        ctx: expr.op_tkn.clone(),
-                        hint: Some("Try replacing one with the correct type".to_string())
-                    })
-                }
-            }};
-        }
-
-        match &expr.op {
-            Operator::And | Operator::Or => {
-                check_primitives_both_eq!(lhs_ty, rhs_ty, expr.op_tkn.clone(), "Try using a boolean type", "Try replacing one with a boolean type",
-                    (Bool, BVec2, BVec3, BVec4))
-            }
-
-            Operator::BitAnd | Operator::BitOr | Operator::BitXor => {
-                check_primitives_both_eq!(lhs_ty, rhs_ty, expr.op_tkn.clone(), "Try using an int or uint type", "Try replacing one with a int or uint type",
-                    (IntLit, UIntLit, IVec2, UVec2, IVec3, UVec3, IVec4, UVec4))
-            }
-
-            Operator::Plus => {}
-            Operator::Minus => {}
-            Operator::Mul => {}
-            Operator::Div => {}
-            Operator::Modulo => {}
-
-            Operator::Greater | Operator::GreaterEq | Operator::Less | Operator::LessEq => {
-                check_primitives_both_eq!(lhs_ty, rhs_ty, expr.op_tkn.clone(), "Try using an int, uint, f32 or f64 type", "Try replacing one with a int, uint, f32 or f64 type",
-                    (IntLit, UIntLit, FloatLit, DoubleLit))
-            }
-
-            op if matches!(op, Operator::EqEq | Operator::Neq) => {
-                if let Type::Primitive(a) = lhs_ty {
-                    
-                }
-                let lit = if lhs.lit.primitive_ty().is_some() {
-                    let (lhs, rhs) = Literal::try_cast(lhs.lit, rhs.lit).map_err(|t| ParseErr {
-                        ty: t,
-                        hint: Some("Try using types that can be implicitly cast".to_string()),
-                        ctx: ctx.clone()
-                    })?;
-                    lhs == rhs
-                } else {
-                    lhs.lit == rhs.lit
-                };
-
-                // lets gooo tetrahedron operator ftw
-                let lit = Literal::BoolLit((op == Operator::EqEq).yn(lit, !lit));
-
-                Ok(LitExpr {
-                    ty: Some(lit.ty()),
-                    lit,
-                    lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
-                })
-            }
-
-            Operator::Lsh => {}
-            Operator::Rsh => {}
-            Operator::LogicalRsh => {}
-
-            Operator::Merge => {}
-
-            op => unreachable!("parser generated binop for {}", op),
-        }
-
-        todo!();
-    }
+    // fn handle_bin_op(&mut self, expr: &mut BinExpr, scope: &SharedScope) -> parser::Result<Type> {
+    //     let lhs_ty = self.handle_expr(&mut expr.lhs, scope)?;
+    //     if matches!(lhs_ty, Type::Never) {
+    //         expr.ty = Some(lhs_ty);
+    //         return Ok(Type::Never);
+    //     }
+    //     let rhs_ty = self.handle_expr(&mut expr.rhs, scope)?;
+    //     if matches!(rhs_ty, Type::Never) {
+    //         expr.ty = Some(rhs_ty);
+    //         return Ok(Type::Never);
+    //     }
+    //     // TODO: fix this because like what if you have f32 == i32, thats valid and the type should be bool lmao
+    //     expr.ty = Some(lhs_ty.clone());
+    //
+    //     macro_rules! check_primitives_both_eq {
+    //         (
+    //             $lhs_ty:ident,
+    //             $rhs_ty:ident,
+    //             $ctx:expr,
+    //             $inner_hint:literal,
+    //             $hint:literal,
+    //             ($($t:ident),*)
+    //         ) => {{
+    //             let l = check_primitives!(lhs_ty, expr.op_tkn.clone(), "Try using a boolean type", (Bool, BVec2, BVec3, BVec4))?;
+    //             let r = check_primitives!(rhs_ty, expr.op_tkn.clone(), "Try using a boolean type", (Bool, BVec2, BVec3, BVec4))?;
+    //
+    //             if l != r {
+    //                 return Err(ParseErr {
+    //                     ty: ParseErrType::InvalidBinaryOperationForTypes(l, r, expr.op),
+    //                     ctx: expr.op_tkn.clone(),
+    //                     hint: Some("Try replacing one with the correct type".to_string())
+    //                 })
+    //             }
+    //         }};
+    //     }
+    //
+    //     match &expr.op {
+    //         Operator::And | Operator::Or => {
+    //             check_primitives_both_eq!(lhs_ty, rhs_ty, expr.op_tkn.clone(), "Try using a boolean type", "Try replacing one with a boolean type",
+    //                 (Bool, BVec2, BVec3, BVec4))
+    //         }
+    //
+    //         Operator::BitAnd | Operator::BitOr | Operator::BitXor => {
+    //             check_primitives_both_eq!(lhs_ty, rhs_ty, expr.op_tkn.clone(), "Try using an int or uint type", "Try replacing one with a int or uint type",
+    //                 (IntLit, UIntLit, IVec2, UVec2, IVec3, UVec3, IVec4, UVec4))
+    //         }
+    //
+    //         Operator::Plus => {}
+    //         Operator::Minus => {}
+    //         Operator::Mul => {}
+    //         Operator::Div => {}
+    //         Operator::Modulo => {}
+    //
+    //         Operator::Greater | Operator::GreaterEq | Operator::Less | Operator::LessEq => {
+    //             check_primitives_both_eq!(lhs_ty, rhs_ty, expr.op_tkn.clone(), "Try using an int, uint, f32 or f64 type", "Try replacing one with a int, uint, f32 or f64 type",
+    //                 (IntLit, UIntLit, FloatLit, DoubleLit))
+    //         }
+    //
+    //         op if matches!(op, Operator::EqEq | Operator::Neq) => {
+    //             if let Type::Primitive(a) = lhs_ty {
+    //
+    //             }
+    //             let lit = if lhs.lit.primitive_ty().is_some() {
+    //                 let (lhs, rhs) = Literal::try_cast(lhs.lit, rhs.lit).map_err(|t| ParseErr {
+    //                     ty: t,
+    //                     hint: Some("Try using types that can be implicitly cast".to_string()),
+    //                     ctx: ctx.clone()
+    //                 })?;
+    //                 lhs == rhs
+    //             } else {
+    //                 lhs.lit == rhs.lit
+    //             };
+    //
+    //             // lets gooo tetrahedron operator ftw
+    //             let lit = Literal::BoolLit((op == Operator::EqEq).yn(lit, !lit));
+    //
+    //             Ok(LitExpr {
+    //                 ty: Some(lit.ty()),
+    //                 lit,
+    //                 lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+    //             })
+    //         }
+    //
+    //         Operator::Lsh => {}
+    //         Operator::Rsh => {}
+    //         Operator::LogicalRsh => {}
+    //
+    //         Operator::Merge => {}
+    //
+    //         op => unreachable!("parser generated binop for {}", op),
+    //     }
+    //
+    //     todo!();
+    // }
 }
