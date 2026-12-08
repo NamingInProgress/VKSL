@@ -7,12 +7,15 @@ use crate::parser::err::{create_pad, ParseErr, ParseErrType};
 use crate::token::tokenizer::SlidingString;
 use mvutils_proc_macro::TryFromString;
 use std::path::PathBuf;
+use std::sync::Arc;
+use mvutils::lazy;
 
-pub type TokCtx = Box<TokCtxInner>;
+#[derive(Clone, PartialEq)]
+pub struct TokCtx(pub Arc<TokCtxInner>);
 
 // TODO: big fat refactor: replace history token context with Arc<Mutex<String>> in Compiler which contains history, TokCtx has indices
 // ULTRA TODO: this shit ate up like the whole stack with a simple program, DESEPARTELY needs a rewrite!!!!!
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 pub struct TokCtxInner {
     pub line: u32,
     pub line_pos: u32,
@@ -28,24 +31,46 @@ pub struct TokCtxInner {
     pub merged_end: Option<String>,
 }
 
-impl TokCtxInner {
+lazy! {
+    static EMPTY_TOKEN: TokCtx = TokCtxInner {
+        line: 0,
+        line_pos: 0,
+        start_pos: 0,
+        end_pos: 0,
+        file: None,
+        history: SlidingString::new(0),
+        future: String::new(),
+        merged_pre_hist: None,
+        merged_hist: None,
+        merged_start: None,
+        merged_end: None,
+    }.into();
+}
+
+impl TokCtx {
     pub fn empty() -> TokCtx {
-        TokCtxInner {
-            line: 0,
-            line_pos: 0,
-            start_pos: 0,
-            end_pos: 0,
-            file: None,
-            history: SlidingString::new(0),
-            future: String::new(),
-            merged_pre_hist: None,
-            merged_hist: None,
-            merged_start: None,
-            merged_end: None,
-        }.into()
+        EMPTY_TOKEN.clone()
+    }
+    
+    pub fn is_empty(&self) -> bool {
+        let this = &self.0;
+        this.line == 0 &&
+            this.line_pos == 0 &&
+            this.start_pos == 0 &&
+            this.end_pos == 0 &&
+            this.file.is_none()
     }
 
     pub fn merge(start: TokCtx, end: TokCtx) -> TokCtx {
+        
+        if start.is_empty() {
+            return end;
+        } else  if end.is_empty() {
+            return start;
+        }
+        
+        let start = start.0;
+        let end = end.0;
         const HALF_LIMIT: usize = 24;
         const FULL_LIMIT: usize = HALF_LIMIT * 2 + 2;
 
@@ -69,7 +94,7 @@ impl TokCtxInner {
             }
         }
 
-        fn reconstructed_token(ctx: &TokCtx) -> Option<String> {
+        fn reconstructed_token(ctx: &TokCtxInner) -> Option<String> {
             let history = ctx.history.reconstruct();
             let token_len = (ctx.end_pos - ctx.start_pos + 1) as usize;
             let history_len = history.chars().count();
@@ -86,7 +111,7 @@ impl TokCtxInner {
             )
         }
 
-        fn reconstructed_hist(ctx: &TokCtx) -> (Option<String>, Option<String>) {
+        fn reconstructed_hist(ctx: &TokCtxInner) -> (Option<String>, Option<String>) {
             let history = ctx.history.reconstruct();
 
             let token_len = (ctx.end_pos - ctx.start_pos + 1) as usize;
@@ -149,7 +174,7 @@ impl TokCtxInner {
             (first, Some(last))
         }
 
-        fn complete_token(ctx: &TokCtx) -> Option<String> {
+        fn complete_token(ctx: &TokCtxInner) -> Option<String> {
             if ctx.merged_start.is_some() && ctx.merged_end.is_none() {
                 let start = ctx.merged_start.as_ref().unwrap();
 
@@ -163,7 +188,7 @@ impl TokCtxInner {
             reconstructed_token(ctx)
         }
 
-        fn get_hist(ctx: &TokCtx) -> (Option<String>, Option<String>) {
+        fn get_hist(ctx: &TokCtxInner) -> (Option<String>, Option<String>) {
             if ctx.merged_hist.is_some() {
                 return (
                     ctx.merged_pre_hist.clone(),
@@ -238,9 +263,9 @@ impl TokCtxInner {
                 line_pos: start.line_pos,
                 start_pos: start.start_pos,
                 end_pos: end.end_pos,
-                file: start.file,
-                history: start.history,
-                future: end.future,
+                file: start.file.clone(),
+                history: start.history.clone(),
+                future: end.future.clone(),
                 merged_pre_hist,
                 merged_hist,
                 merged_start: Some(merged_start),
@@ -289,9 +314,9 @@ impl TokCtxInner {
             line_pos: start.line_pos,
             start_pos: start.start_pos,
             end_pos: end.end_pos,
-            file: start.file,
-            history: start.history,
-            future: end.future,
+            file: start.file.clone(),
+            history: start.history.clone(),
+            future: end.future.clone(),
             merged_pre_hist,
             merged_hist: Some(merged_hist.unwrap_or_default()),
             merged_start: Some(merged_start),
@@ -300,18 +325,19 @@ impl TokCtxInner {
     }
 
     pub fn get_parts(&self) -> (Option<String>, String, String, String) {
-        if let Some(mut start) = self.merged_start.clone() {
-            let Some(hist) = self.merged_hist.clone() else { panic!("oh no the chatgpt code failed :(") };
+        let this = &self.0;
+        if let Some(mut start) = this.merged_start.clone() {
+            let Some(hist) = this.merged_hist.clone() else { panic!("oh no the chatgpt code failed :(") };
 
             let padding = create_pad(hist.len());
 
-            if let Some(end) = self.merged_end.clone() {
+            if let Some(end) = this.merged_end.clone() {
                 start = format!("{start} .. {end}");
             }
 
-            (self.merged_pre_hist.clone(), hist, start, padding)
+            (this.merged_pre_hist.clone(), hist, start, padding)
         } else {
-            let hist = self.history.reconstruct();
+            let hist = this.history.reconstruct();
             let hist2 = hist.clone();
             let mut hist_iter = hist2.lines().rev().map(|s| s.to_string());
             let hist_main = hist_iter
@@ -320,7 +346,7 @@ impl TokCtxInner {
 
             let pre_hist = hist_iter.next();
 
-            let tok_len = self.end_pos - self.start_pos + 1;
+            let tok_len = this.end_pos - this.start_pos + 1;
             // TODO: this fucks itself when emoji characters take more than one character
             let pad_len = hist_main.chars().count() - (tok_len as usize).min(hist_main.chars().count());
             let padding = create_pad(pad_len);
@@ -335,7 +361,22 @@ impl TokCtxInner {
     }
 
     pub fn get_future_line(&self) -> String {
-        self.future.split('\n').next().map(ToString::to_string).unwrap_or(self.future.clone())
+        let this = &self.0;
+        this.future.split('\n').next().map(ToString::to_string).unwrap_or(this.future.clone())
+    }
+}
+
+impl PartialEq for TokCtxInner {
+    fn eq(&self, other: &Self) -> bool {
+        self.file == other.file &&
+            self.start_pos == other.start_pos &&
+            self.end_pos == other.end_pos
+    }
+}
+
+impl From<TokCtxInner> for TokCtx {
+    fn from(value: TokCtxInner) -> Self {
+        TokCtx(Arc::new(value))
     }
 }
 

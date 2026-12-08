@@ -6,7 +6,7 @@ use crate::scope::ast::ty::{ArrayType, CastTarget, StructRef, TupleDef, Type};
 use crate::scope::ast::{ty, Ast, Literal};
 use crate::scope::{SharedScope, SwizzlePart, Symbol};
 use crate::token::utils::generate_dummy_expression;
-use crate::token::{Operator, TokCtx, TokCtxInner};
+use crate::token::{Operator, TokCtx};
 use crate::{critical_error, parser, symbol};
 use mvutils::enum_val_ref_mut;
 use std::collections::{HashMap, HashSet};
@@ -527,7 +527,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
             Ok(LitExpr {
                 ty: Some(result.ty()),
                 lit: result,
-                lit_tkn: TokCtxInner::merge(f.name_tkn, f.close_tkn),
+                lit_tkn: TokCtx::merge(f.name_tkn, f.close_tkn),
             })
         }
         Expr::Access(a) => {
@@ -546,7 +546,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
                 Ok(LitExpr {
                     ty: Some(lit.ty()),
                     lit,
-                    lit_tkn: TokCtxInner::merge(literal.lit_tkn, a.child.tkn),
+                    lit_tkn: TokCtx::merge(literal.lit_tkn, a.child.tkn),
                 })
             } else if literal.lit.is_swizzleable() {
                 let swizzle_parts = a.child.val.chars().map(|c| c.swizzle_part().ok_or(c)).try_collect::<usize, Vec<_>, char>();
@@ -590,12 +590,12 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
                 Ok(LitExpr {
                     ty: Some(lit.ty()),
                     lit,
-                    lit_tkn: TokCtxInner::merge(literal.lit_tkn, a.child.tkn),
+                    lit_tkn: TokCtx::merge(literal.lit_tkn, a.child.tkn),
                 })
             } else {
                 return Err(ParseErr {
                     ty: ParseErrType::AccessNotAllowed(literal.lit.ty()),
-                    ctx: TokCtxInner::merge(a.dot_tkn, a.child.tkn),
+                    ctx: TokCtx::merge(a.dot_tkn, a.child.tkn),
                     hint: Some(format!("try removing the access expression: `{}`", literal.lit_tkn)),
                 })
             }
@@ -693,7 +693,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
 
             Ok(LitExpr {
                 lit: item,
-                lit_tkn: TokCtxInner::merge(literal.lit_tkn, index_expr.lit_tkn),
+                lit_tkn: TokCtx::merge(literal.lit_tkn, index_expr.lit_tkn),
                 ty: Some(ty),
             })
         }
@@ -715,7 +715,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
-                lit_tkn: TokCtxInner::merge(cond.lit_tkn, no.lit_tkn),
+                lit_tkn: TokCtx::merge(cond.lit_tkn, no.lit_tkn),
             })
         }
         Expr::TupleAccess(t) => {
@@ -744,7 +744,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
 
             Ok(LitExpr {
                 lit: item,
-                lit_tkn: TokCtxInner::merge(literal.lit_tkn, t.component_tkn),
+                lit_tkn: TokCtx::merge(literal.lit_tkn, t.component_tkn),
                 ty: Some(ty),
             })
         }
@@ -806,7 +806,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
 
             Ok(LitExpr {
                 lit,
-                lit_tkn: TokCtxInner::merge(literal.lit_tkn, prim_ty.tkn),
+                lit_tkn: TokCtx::merge(literal.lit_tkn, prim_ty.tkn),
                 ty: Some(a.target_ty),
             })
         }
@@ -835,11 +835,11 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
             let ty = ty.unwrap_or(Type::Void);
             let ty = Type::ArrayOf(ArrayType {
                 component: Box::new(ty),
-                brack1_tkn: TokCtxInner::empty(),
+                brack1_tkn: TokCtx::empty(),
                 dimension: None,
                 evaluated: Some(args.len() as u32),
                 evaluated_tok: None,
-                brack2_tkn: TokCtxInner::empty(),
+                brack2_tkn: TokCtx::empty(),
                 default_size: None,
                 default_size_tkn: None,
                 default_kw_tkn: None,
@@ -851,7 +851,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
                     items: args,
                     ty: Box::new(ty.clone()),
                 },
-                lit_tkn: TokCtxInner::merge(a.open_tkn, a.close_tkn),
+                lit_tkn: TokCtx::merge(a.open_tkn, a.close_tkn),
                 ty: Some(ty),
             })
         }
@@ -867,9 +867,9 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
             }
 
             let ty = Type::Tuple(TupleDef {
-                paren1_tok: TokCtxInner::empty(),
+                paren1_tok: TokCtx::empty(),
                 types,
-                paren2_tok: TokCtxInner::empty(),
+                paren2_tok: TokCtx::empty(),
             });
 
             Ok(LitExpr {
@@ -877,7 +877,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
                     items: args,
                     ty: Box::new(ty.clone()),
                 },
-                lit_tkn: TokCtxInner::merge(t.open_tkn, t.close_tkn),
+                lit_tkn: TokCtx::merge(t.open_tkn, t.close_tkn),
                 ty: Some(ty),
             })
         }
@@ -891,7 +891,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
             if desired_struct.is_currently_being_visited {
                 return Err(ParseErr {
                     ty: ParseErrType::CyclicalConstantInStruct,
-                    ctx: TokCtxInner::merge(c.name.tkn, c.brace2_tkn),
+                    ctx: TokCtx::merge(c.name.tkn, c.brace2_tkn),
                     hint: Some(format!("try removing the reference to this constant from the definition of `{}`, or avoid using this struct in the constant", c.name.val)),
                 })
             }
@@ -921,7 +921,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
                     return Err(ParseErr {
                         hint: Some(format!("remove `{}: {}`", arg.name.val, value.lit_tkn)),
                         ty: ParseErrType::DuplicateField(c.name.val, arg.name.val),
-                        ctx: TokCtxInner::merge(arg.name.tkn, value.lit_tkn),
+                        ctx: TokCtx::merge(arg.name.tkn, value.lit_tkn),
                     })
                 }
 
@@ -937,7 +937,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
                     return Err(ParseErr {
                         hint: Some(format!("remove `{}: {}`", arg.name.val, value.lit_tkn)),
                         ty: ParseErrType::NoSuchField(c.name.val, arg.name.val),
-                        ctx: TokCtxInner::merge(arg.name.tkn, value.lit_tkn),
+                        ctx: TokCtx::merge(arg.name.tkn, value.lit_tkn),
                     })
                 }
 
@@ -964,7 +964,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
                     items: args,
                     ty: Box::new(ty.clone()),
                 },
-                lit_tkn: TokCtxInner::merge(c.brace1_tkn, c.brace2_tkn),
+                lit_tkn: TokCtx::merge(c.brace1_tkn, c.brace2_tkn),
                 ty: Some(ty),
             })
         }
@@ -979,28 +979,28 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
         Expr::Block(b) => {
             Err(ParseErr {
                 ty: ParseErrType::BlockInConst,
-                ctx: TokCtxInner::merge(b.open_tkn, b.close_tkn),
+                ctx: TokCtx::merge(b.open_tkn, b.close_tkn),
                 hint: None,
             })
         }
         Expr::FnCall(f) => {
             Err(ParseErr {
                 ty: ParseErrType::FunctionInConst,
-                ctx: TokCtxInner::merge(f.ident.tkn, f.close_tkn),
+                ctx: TokCtx::merge(f.ident.tkn, f.close_tkn),
                 hint: None,
             })
         }
         Expr::AccessFnCall(a) => {
             Err(ParseErr {
                 ty: ParseErrType::FunctionInConst,
-                ctx: TokCtxInner::merge(a.ident.tkn, a.close_tkn),
+                ctx: TokCtx::merge(a.ident.tkn, a.close_tkn),
                 hint: None,
             })
         }
         Expr::Constructor(c) => {
             Err(ParseErr {
                 ty: ParseErrType::FunctionInConst,
-                ctx: TokCtxInner::merge(c.ident.tkn, c.close_tkn),
+                ctx: TokCtx::merge(c.ident.tkn, c.close_tkn),
                 hint: None,
             })
         }
@@ -1037,7 +1037,7 @@ fn handle_const_expr(expr: Expr, scope: &SharedScope) -> parser::Result<LitExpr>
             Err(ParseErr {
                 ty: ParseErrType::CompilerVersionAlpha,
                 ctx: i.if_tkn,
-                hint: Some(format!("const if statements and const functions are not supported yet, for now try replacing with a tetrahedron operator: `{} ? ... : ...`", TokCtxInner::merge(i.l_paren, i.r_paren))),
+                hint: Some(format!("const if statements and const functions are not supported yet, for now try replacing with a tetrahedron operator: `{} ? ... : ...`", TokCtx::merge(i.l_paren, i.r_paren))),
             })
         }
     }
@@ -1305,7 +1305,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
-                lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
             })
         },
         Operator::Or => {
@@ -1313,7 +1313,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
-                lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
             })
         }
 
@@ -1322,7 +1322,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
-                lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
             })
         }
         Operator::BitAnd => {
@@ -1330,7 +1330,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
-                lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
             })
         }
         Operator::BitXor => {
@@ -1338,7 +1338,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
-                lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
             })
         }
 
@@ -1355,7 +1355,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
                 return Ok(LitExpr {
                     ty: Some(lit.ty()),
                     lit,
-                    lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                    lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
                 })
             }
 
@@ -1388,7 +1388,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
-                lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
             })
         },
 
@@ -1405,7 +1405,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
                 return Ok(LitExpr {
                     ty: Some(lit.ty()),
                     lit,
-                    lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                    lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
                 })
             }
 
@@ -1438,7 +1438,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
-                lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
             })
         }
         Operator::Mul => {
@@ -1454,7 +1454,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
                 return Ok(LitExpr {
                     ty: Some(lit.ty()),
                     lit,
-                    lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                    lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
                 })
             }
 
@@ -1582,7 +1582,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
                 Ok(LitExpr {
                     ty: Some(lit.ty()),
                     lit,
-                    lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                    lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
                 })
             } else {
                 Err(ParseErr {
@@ -1605,7 +1605,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
                 return Ok(LitExpr {
                     ty: Some(lit.ty()),
                     lit,
-                    lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                    lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
                 })
             }
 
@@ -1628,7 +1628,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
                 return Ok(LitExpr {
                     ty: Some(lit.ty()),
                     lit,
-                    lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                    lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
                 })
             }
 
@@ -1647,7 +1647,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
-                lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
             })
         }
         Operator::GreaterEq => {
@@ -1658,7 +1658,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
-                lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
             })
         }
         Operator::Less => {
@@ -1669,7 +1669,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
-                lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
             })
         }
         Operator::LessEq => {
@@ -1680,7 +1680,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
-                lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
             })
         }
 
@@ -1702,7 +1702,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
-                lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
             })
         }
 
@@ -1726,7 +1726,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
-                lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
             })
         }
         Operator::Rsh => {
@@ -1749,7 +1749,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
-                lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
             })
         }
         Operator::LogicalRsh => {
@@ -1772,7 +1772,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
-                lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
             })
         }
 
@@ -1806,7 +1806,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
                             items,
                             ty: Box::new(ty.clone()),
                         },
-                        lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                        lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
                         ty: Some(ty),
                     })
                 } else {
@@ -1821,7 +1821,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
                             items,
                             ty: Box::new(ty.clone()),
                         },
-                        lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                        lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
                         ty: Some(ty),
                     })
                 }
@@ -1843,7 +1843,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
                         items,
                         ty: Box::new(ty.clone()),
                     },
-                    lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                    lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
                     ty: Some(ty),
                 })
             } else {
@@ -2001,7 +2001,7 @@ fn apply_bin_op(lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser
                 Ok(LitExpr {
                     ty: Some(lit.ty()),
                     lit,
-                    lit_tkn: TokCtxInner::merge(lhs.lit_tkn, rhs.lit_tkn),
+                    lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
                 })
             }
         }
@@ -2057,7 +2057,7 @@ fn apply_un_op(lhs: LitExpr, op: Operator, ctx: TokCtx) -> parser::Result<LitExp
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
-                lit_tkn: TokCtxInner::merge(ctx, lhs.lit_tkn),
+                lit_tkn: TokCtx::merge(ctx, lhs.lit_tkn),
             })
         }
         Operator::BitNegate => {
@@ -2066,7 +2066,7 @@ fn apply_un_op(lhs: LitExpr, op: Operator, ctx: TokCtx) -> parser::Result<LitExp
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
-                lit_tkn: TokCtxInner::merge(ctx, lhs.lit_tkn),
+                lit_tkn: TokCtx::merge(ctx, lhs.lit_tkn),
             })
         }
         Operator::Not => {
@@ -2075,7 +2075,7 @@ fn apply_un_op(lhs: LitExpr, op: Operator, ctx: TokCtx) -> parser::Result<LitExp
             Ok(LitExpr {
                 ty: Some(lit.ty()),
                 lit,
-                lit_tkn: TokCtxInner::merge(ctx, lhs.lit_tkn),
+                lit_tkn: TokCtx::merge(ctx, lhs.lit_tkn),
             })
         }
         op => unreachable!("parser generated unary expr with illegal operator '{}'", op)

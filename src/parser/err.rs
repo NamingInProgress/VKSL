@@ -455,13 +455,13 @@ fn fmt_fancy(
     hint: Option<&String>,
 ) -> fmt::Result {
     writeln!(f)?;
-    let filename = ctx
+    let filename = ctx.0
         .file
         .as_ref()
         .map(|f| f.to_string_lossy().to_string())
         .unwrap_or_else(|| "<not given>".to_string());
-    let line = ctx.line;
-    let pos = ctx.line_pos;
+    let line = ctx.0.line;
+    let pos = ctx.0.line_pos;
 
     let (pre_hist, hist_part_normal, hist_part_error, padding) = ctx.get_parts();
 

@@ -7,7 +7,7 @@ use crate::parser::ast::ty::PrimitiveType;
 use crate::scope::ast::expr::Expr;
 use crate::scope::ast::stmt::MethodDeclStmt;
 use crate::scope::{SharedScope, SymbolId};
-use crate::token::{TokCtx, TokCtxInner};
+use crate::token::TokCtx;
 
 pub type SharedType = Rc<RefCell<Type>>;
 
@@ -37,7 +37,7 @@ impl From<PrimitiveType> for Type {
     fn from(value: PrimitiveType) -> Self {
         Type::Primitive(PrimitiveRef {
             ty: value,
-            tkn: TokCtxInner::empty(),
+            tkn: TokCtx::empty(),
         })
     }
 }
@@ -46,7 +46,7 @@ impl From<PrimitivePrimitiveType> for Type {
     fn from(value: PrimitivePrimitiveType) -> Self {
         Type::Primitive(PrimitiveRef {
             ty: value.into(),
-            tkn: TokCtxInner::empty(),
+            tkn: TokCtx::empty(),
         })
     }
 }

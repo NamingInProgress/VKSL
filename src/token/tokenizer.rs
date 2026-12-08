@@ -94,7 +94,20 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
     pub fn next_token(&mut self) -> Option<Result> {
         if !self.buffer.is_empty() {
             let mut t = self.buffer.pop_front().unwrap();
-            t.ctx.history = self.history.clone();
+            // this is very ass, will be replaced when i rewrite token context
+            t.ctx = TokCtxInner {
+                line: t.ctx.0.line,
+                line_pos: t.ctx.0.line_pos,
+                start_pos: t.ctx.0.start_pos,
+                end_pos: t.ctx.0.end_pos,
+                file: t.ctx.0.file.clone(),
+                history: self.history.clone(),
+                future: t.ctx.0.future.clone(),
+                merged_pre_hist: None,
+                merged_hist: None,
+                merged_start: None,
+                merged_end: None,
+            }.into();
             return Some(Ok(t));
         }
 

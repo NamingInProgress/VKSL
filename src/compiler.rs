@@ -3,7 +3,7 @@ use crate::parser::Parser;
 use crate::parser::ast::{IncludeFlavour, IncludeStmt};
 use crate::parser::err::{ParseErr, ParseErrType};
 use crate::scope::{const_eval, name_res, struct_res};
-use crate::token::{TokCtx, TokCtxInner};
+use crate::token::TokCtx;
 use crate::token::tokenizer::Tokenizer;
 use std::collections::{HashSet, VecDeque};
 use std::fs::File;
@@ -149,7 +149,7 @@ impl VkslCompiler {
     fn io_err(e: std::io::Error) -> ParseErr {
         ParseErr {
             ty: ParseErrType::IoError(Arc::new(e)),
-            ctx: TokCtxInner::empty(),
+            ctx: TokCtx::empty(),
             hint: None,
         }
     }
