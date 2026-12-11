@@ -572,6 +572,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
         }
     }
 
+    // TODO: allow anonymous structs in inlined types
     pub fn parse_struct(&mut self, default_ruleset: DefaultRuleset) -> parser::Result<Stmt> {
         let struct_tkn = self.expect_next(Te!(struct))?;
         let name = self.expect_ident()?;
