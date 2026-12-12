@@ -1,28 +1,24 @@
+use crate::args::VkslCompilerOptions;
 use crate::parser;
 use crate::parser::Parser;
 use crate::parser::ast::{IncludeFlavour, IncludeStmt};
 use crate::parser::err::{ParseErr, ParseErrType};
+use crate::scope::type_res::ITypeResolver;
 use crate::scope::{const_eval, name_res, struct_res};
 use crate::token::TokCtx;
 use crate::token::tokenizer::Tokenizer;
 use std::collections::{HashSet, VecDeque};
 use std::fs::File;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
-use crate::scope::type_res::ITypeResolver;
+use crate::scope::const_eval::ConstEval;
 
 #[macro_export]
 macro_rules! critical_error {
     () => {
         panic!("critical error: {}:{}", file!(), line!())
     };
-}
-
-pub struct VkslCompilerOptions {
-    pub input: PathBuf,
-    pub output: PathBuf,
-    pub include: Vec<PathBuf>,
 }
 
 pub struct VkslCompiler {
@@ -60,12 +56,16 @@ impl VkslCompiler {
 
         let global_scope = struct_res::handle_ast(&mut ast)?;
         let ast = name_res::conv_ast(ast, global_scope.clone())?;
-        let mut const_evaled = const_eval::collapse_constants(ast, &global_scope)?;
+
+        let mut const_eval = ConstEval::new(&mut self);
+        let mut const_evaled = const_eval.handle(ast, &global_scope)?;
+        drop(const_eval);
 
         // type eval
 
-        let mut type_eval = ITypeResolver::new();
+        let mut type_eval = ITypeResolver::new(&mut self);
         type_eval.resolve_types(&mut const_evaled, &global_scope)?;
+        drop(type_eval);
 
         for stmt in const_evaled {
             println!("{stmt:#?}");
@@ -85,10 +85,6 @@ impl VkslCompiler {
         let tokens = Tokenizer::new(buffer.chars(), Some(path));
         let parser = Parser::new(tokens);
         let (structs, ast, includes) = parser.parse()?;
-
-        for include in &includes {
-            println!("{:?}", include);
-        }
 
         self.process_includes(includes, parent_dir)?;
 

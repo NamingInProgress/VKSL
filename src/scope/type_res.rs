@@ -8,10 +8,12 @@ use crate::scope::ast::stmt::{ExprStmt, MethodDeclStmt, Stmt};
 use crate::scope::ast::ty::Type;
 use crate::token::{Operator, TokCtx};
 use crate::{parser, symbol};
-
+use crate::compiler::VkslCompiler;
 
 // I'm not an interface, but I Resolve Types!
-pub struct ITypeResolver {
+pub struct ITypeResolver<'compiler> {
+    compiler: &'compiler mut VkslCompiler,
+
     expected_returns: Vec<Type>,
     returned: bool,
     yieldable: bool,
@@ -58,9 +60,11 @@ macro_rules! check_primitives {
     }}
 }
 
-impl ITypeResolver {
-    pub fn new() -> Self {
+impl<'compiler> ITypeResolver<'compiler> {
+    pub fn new(compiler: &'compiler mut VkslCompiler) -> Self {
         ITypeResolver {
+            compiler,
+
             expected_returns: vec![],
             returned: false,
             yieldable: false,
@@ -351,8 +355,33 @@ impl ITypeResolver {
                     });
                 });
             }
-            Stmt::ConstDecl(_) => {
-                // should not only be resolved but collapsed
+            Stmt::ConstDecl(c) => {
+                symbol!((scope => c.symbol) as mut Variable, sym => {
+                    debug_assert!(sym.cnst);
+                    debug_assert!(sym.init.is_some());
+                    debug_assert!(sym.ty.is_some());
+
+                    if sym.constant.is_none() {
+                        let ty = sym.init.as_mut().unwrap();
+                        let ty = self.handle_expr(ty, scope)?;
+                        if matches!(ty, Type::Never) {
+                            return Err(ParseErr {
+                                ty: ParseErrType::ModificationInConst,
+                                ctx: sym.eq_tkn.clone().unwrap(),
+                                hint: None,
+                            });
+                        }
+
+                        let expected = sym.ty.as_ref().unwrap();
+                        if &ty != expected {
+                            return Err(ParseErr {
+                                ty: ParseErrType::MismatchedTypes(sym.name.val.clone(), expected.clone(), ty.clone()),
+                                ctx: sym.eq_tkn.clone().unwrap(),
+                                hint: Some(format!("consider changing type of the variable: `let {}: {} {};`", sym.name.val, ty, TokCtx::merge(sym.eq_tkn.clone().unwrap(), sym.semi_tkn.clone()))),
+                            });
+                        }
+                    }
+                });
             }
             Stmt::Break(b) => {
                 if !self.in_loop {

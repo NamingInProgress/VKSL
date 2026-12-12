@@ -16,7 +16,63 @@ pub struct NTD {
     pub colon_tk: Option<TokCtx>,
 }
 
-pub const ALLOWS_DEFAULT_TYPES: [&str; 12] = ["image1D", "image2D", "image3D", "imageCube", "sampler1D", "sampler2D", "sampler3D", "samplerCube", "isampler1D", "isampler2D", "isampler3D", "isamplerCube"];
+// TODO: ENUMIZE
+pub const ALLOWS_DEFAULT_TYPES: [&str; 106] = [
+    "image1D", "image2D", "image3D",
+    "imageCube",
+
+    "sampler1D", "sampler2D", "sampler3D",
+    "samplerCube",
+
+    "isampler1D", "isampler2D", "isampler3D",
+    "isamplerCube",
+
+    "image1DArray", "image2DArray", "imageCubeArray",
+    "image2DMS", "image2DMSArray", "imageBuffer",
+
+    "iimage1D", "iimage2D", "iimage3D", "iimageCube",
+    "iimage1DArray", "iimage2DArray", "iimageCubeArray",
+    "iimage2DMS", "iimage2DMSArray", "iimageBuffer",
+
+    "uimage1D", "uimage2D", "uimage3D", "uimageCube",
+    "uimage1DArray", "uimage2DArray", "uimageCubeArray",
+    "uimage2DMS", "uimage2DMSArray", "uimageBuffer",
+
+    "sampler1DArray", "sampler2DArray", "samplerCubeArray",
+    "sampler2DMS", "sampler2DMSArray", "samplerBuffer",
+
+    "isampler1DArray", "isampler2DArray", "isamplerCubeArray",
+    "isampler2DMS", "isampler2DMSArray", "isamplerBuffer",
+
+    "usampler1D", "usampler2D", "usampler3D", "usamplerCube",
+    "usampler1DArray", "usampler2DArray", "usamplerCubeArray",
+    "usampler2DMS", "usampler2DMSArray", "usamplerBuffer",
+
+    "sampler1DShadow", "sampler2DShadow",
+    "samplerCubeShadow",
+    "sampler1DArrayShadow", "sampler2DArrayShadow",
+    "samplerCubeArrayShadow",
+
+    "texture1D", "texture2D", "texture3D", "textureCube",
+    "texture1DArray", "texture2DArray", "textureCubeArray",
+    "texture2DMS", "texture2DMSArray", "textureBuffer",
+
+    "itexture1D", "itexture2D", "itexture3D", "itextureCube",
+    "itexture1DArray", "itexture2DArray", "itextureCubeArray",
+    "itexture2DMS", "itexture2DMSArray", "itextureBuffer",
+
+    "utexture1D", "utexture2D", "utexture3D", "utextureCube",
+    "utexture1DArray", "utexture2DArray", "utextureCubeArray",
+    "utexture2DMS", "utexture2DMSArray", "utextureBuffer",
+
+    "sampler", "samplerShadow",
+
+    "subpassInput", "subpassInputMS",
+    "isubpassInput", "isubpassInputMS",
+    "usubpassInput", "usubpassInputMS",
+
+    "accelerationStructure", "rayQuery"
+];
 
 #[derive(Debug, Copy, Clone, Default, Eq, PartialEq)]
 pub enum DefaultRuleset {

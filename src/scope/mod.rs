@@ -20,6 +20,7 @@ use std::collections::HashMap;
 use std::fmt::{Debug, Formatter};
 use std::rc::Rc;
 use mvutils::unsafe_utils::DangerousCell;
+use crate::parser::types::ALLOWS_DEFAULT_TYPES;
 
 pub type SharedScope = Rc<RefCell<ResolvedScope>>;
 // SAFETY: name, struct and const passes must be run single-threaded for each file
@@ -138,6 +139,11 @@ impl ResolvedScope {
 
     pub fn resolve_symbol_id(&self, name: &impl SymbolName, species: SymbolSpecies) -> parser::Result<SymbolId> {
         let s = name.get_name();
+
+        if species == SymbolSpecies::Type && ALLOWS_DEFAULT_TYPES.contains(&s.as_str()) {
+            return Ok(self.access_id);
+        }
+
         match self.by_name.get(s) {
             None => {
                 if let Some(parent) = &self.parent {

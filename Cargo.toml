@@ -3,6 +3,13 @@ name = "vkslc"
 version = "0.1.0"
 edition = "2024"
 
+[profile.release]
+opt-level = 3
+strip = true
+lto = "fat"
+codegen-units = 1
+debug = false
+
 [dependencies]
 itertools = "0.15.0"
 mvutils-proc-macro = "1.1.7"

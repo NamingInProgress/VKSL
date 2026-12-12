@@ -1,5 +1,6 @@
 use mvutils::utils::UnwrapDisplay;
-use crate::compiler::{VkslCompiler, VkslCompilerOptions};
+use crate::args::VkslCompilerOptions;
+use crate::compiler::VkslCompiler;
 use crate::parser::err::ParseErr;
 use crate::scope::ast::expr::Expr;
 use crate::scope::ast::stmt::Stmt;
@@ -9,6 +10,7 @@ pub mod parser;
 pub mod token;
 pub mod scope;
 pub mod compiler;
+pub mod args;
 
 fn main() {
     // keep until TokCtx refactor is done
@@ -17,11 +19,9 @@ fn main() {
     println!("Stmt:   {} bytes", size_of::<Stmt>());
     println!("Error:  {} bytes", size_of::<ParseErr>());
 
-    let compiler = VkslCompiler::new(VkslCompilerOptions {
-        input: "stuff.vksl".into(),
-        output: "out.spv".into(),
-        include: vec!["src".into(), "shaders".into()],
-    });
+    let args = "simple.vksl -Isrc -Ishaders -O3 -o out.spv";
+    let options = VkslCompilerOptions::parse(args.split_whitespace().map(ToString::to_string)).unwrapd();
+    let compiler = VkslCompiler::new(options);
 
     compiler.compile().unwrapd();
 }
