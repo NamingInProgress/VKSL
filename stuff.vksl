@@ -1,6 +1,6 @@
 //output outColor: vec4;
 //
-//fn vert() {
+//fn frag() {
 //    let point: struct Point {
 //        x: f32;
 //        y: f32;

@@ -75,6 +75,9 @@ impl<I: Iterator<Item = char>> Parser<I> {
     //     Block(BlockExpr), {$stmt*}           --DONE
     //     Unnamed,             ($parse)        --DONE
 
+
+    // TODO: at the same time as allowing anonymous inlined structs, add their constructor here
+
     fn parse_primary_expression(&mut self) -> parser::Result<Expr> {
         let next = self.unwrap_next()?;
         let primary = match next.ty {
