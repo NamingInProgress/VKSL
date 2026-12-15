@@ -35,9 +35,16 @@ impl Ident {
             symbol: SymbolId::MAX,
         }
     }
+
+    pub fn downgrade(&self) -> parser::ast::Ident {
+        parser::ast::Ident {
+            val: self.val.clone(),
+            tkn: self.tkn.clone(),
+        }
+    }
 }
 
-// TODO: impl this for everything!
+// TODO: impl this for everything (stmt and expr)!
 pub trait ITokenHolder {
     fn head(&self) -> TokCtx;
     fn tail(&self) -> TokCtx;

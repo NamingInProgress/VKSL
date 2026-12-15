@@ -36,12 +36,32 @@
 //    outColor.z = point.abs();
 //}
 
+struct TestStruct {
+    a: int;
+    b: f32;
+
+    fn getA() -> int {
+        return this.a;
+    }
+}
+
+const test2: TestStruct = TestStruct {
+    a: 1
+    b: 1.0
+};
+
+const test: vec4 = 1.0 |> vec3 <- 0.0;
+
 // i mean this is just very normal code exactly like what i write every day
 fn a() -> int {
-    for (;;{ return 0; }) {
+    for (;;{ return test as ivec4 as bvec4 as ivec4 .x; }) {
         if ({ break; }) {
             let a = 10;
         }
+    }
+
+    if (true) {
+        return test2.a;
     }
 
     let a, b = if ({ return 5; }) {
@@ -51,4 +71,8 @@ fn a() -> int {
     };
 
     return { return 0; };
+}
+
+fn b() {
+    let a = (1 2 3 { return; });
 }

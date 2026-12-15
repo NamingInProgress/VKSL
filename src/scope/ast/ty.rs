@@ -2,35 +2,40 @@ use std::cell::RefCell;
 use std::fmt::{Display, Formatter, Write};
 use std::rc::Rc;
 use itertools::Itertools;
-use crate::parser::ast::PrimitivePrimitiveType;
+use crate::parser::ast::{BuiltinType, PrimitivePrimitiveType};
 use crate::parser::ast::ty::PrimitiveType;
+use crate::parser::err::ParseErrType;
 use crate::scope::ast::expr::Expr;
 use crate::scope::ast::stmt::MethodDeclStmt;
 use crate::scope::{SharedScope, SymbolId};
+use crate::scope::ast::Literal;
 use crate::token::TokCtx;
 
 pub type SharedType = Rc<RefCell<Type>>;
 
-pub enum CastTarget {
-    F32,
-    F64,
-    Int,
-    Uint,
-    Bool,
-}
-
-// TODO: once tokctx isnt stupid and fat remove the Box<> cuz it should be smaller enough
+// once tokctx isnt stupid and fat remove the Box<> cuz it should be smaller enough
+// ok nvm they are just fat types cuz of vecs and just has a lot of shit in it, just keep the Box<>
 #[derive(Clone, Debug)]
 pub enum Type {
     // ONLY used for 0 length array at initialization + void function return type
     Void,
     // ! type, only appears after type res
     Never,
+    Builtin(BuiltinRef),
     Primitive(PrimitiveRef),
     ArrayOf(Box<ArrayType>),
     StructRef(StructRef),
     StructDef(Box<StructDef>),
     Tuple(TupleDef),
+}
+
+impl From<BuiltinType> for Type {
+    fn from(builtin: BuiltinType) -> Self {
+        Type::Builtin(BuiltinRef {
+            ty: builtin,
+            tkn: TokCtx::empty(),
+        })
+    }
 }
 
 impl From<PrimitiveType> for Type {
@@ -56,23 +61,12 @@ impl Type {
         match self {
             Type::Void => "()".to_string(),
             Type::Never => "!".to_string(),
+            Type::Builtin(ty) => ty.to_string(),
             Type::Primitive(ty) => ty.to_string(),
             Type::StructRef(ty) => ty.to_string(),
             Type::ArrayOf(ty) => ty.as_raw(),
             Type::Tuple(ty) => ty.as_raw(),
             Type::StructDef(st) => st.to_string(),
-        }
-    }
-
-    pub fn as_cast(&self) -> Option<CastTarget> {
-        let Type::Primitive(ty) = self else { return None; };
-        match ty.ty {
-            PrimitiveType::F32 => Some(CastTarget::F32),
-            PrimitiveType::F64 => Some(CastTarget::F64),
-            PrimitiveType::Int => Some(CastTarget::Int),
-            PrimitiveType::UInt => Some(CastTarget::Uint),
-            PrimitiveType::Bool => Some(CastTarget::Bool),
-            _ => None
         }
     }
 
@@ -90,6 +84,47 @@ impl Type {
             _ => None,
         }
     }
+
+    pub fn try_cast(left: Type, right: Type) -> Result<(Type, Type), ParseErrType> {
+        let (l, r);
+        if let (Type::Primitive(ll), Type::Primitive(rr)) = (&left, &right) {
+            l = ll;
+            r = rr;
+        } else {
+            return Err(ParseErrType::InvalidImplicitCast(left, right));
+        }
+
+        let (l_ppt, r_ppt) = (l.ty.primitive_ty(), r.ty.primitive_ty());
+
+        if l_ppt == r_ppt {
+            return Ok((left, right));
+        }
+
+        match (&r.ty, l_ppt) {
+            (PrimitiveType::Int, PrimitivePrimitiveType::F32) => return Ok((left, Type::Primitive(PrimitiveRef { ty: PrimitiveType::F32, tkn: r.tkn.clone() }))),
+            (PrimitiveType::UInt, PrimitivePrimitiveType::F32) => return Ok((left, Type::Primitive(PrimitiveRef { ty: PrimitiveType::F32, tkn: r.tkn.clone() }))),
+            (PrimitiveType::F32, PrimitivePrimitiveType::F64) => return Ok((left, Type::Primitive(PrimitiveRef { ty: PrimitiveType::F64, tkn: r.tkn.clone() }))),
+
+            // Statistically less probable
+            (PrimitiveType::Int, PrimitivePrimitiveType::F64) => return Ok((left, Type::Primitive(PrimitiveRef { ty: PrimitiveType::F64, tkn: r.tkn.clone() }))),
+            (PrimitiveType::UInt, PrimitivePrimitiveType::F64) => return Ok((left, Type::Primitive(PrimitiveRef { ty: PrimitiveType::F64, tkn: r.tkn.clone() }))),
+            _ => {}
+        }
+
+        // Statistically even less probable
+        match (&l.ty, r_ppt) {
+            (PrimitiveType::Int, PrimitivePrimitiveType::F32) => return Ok((right, Type::Primitive(PrimitiveRef { ty: PrimitiveType::F32, tkn: l.tkn.clone() }))),
+            (PrimitiveType::UInt, PrimitivePrimitiveType::F32) => return Ok((right, Type::Primitive(PrimitiveRef { ty: PrimitiveType::F32, tkn: l.tkn.clone() }))),
+            (PrimitiveType::F32, PrimitivePrimitiveType::F64) => return Ok((right, Type::Primitive(PrimitiveRef { ty: PrimitiveType::F64, tkn: l.tkn.clone() }))),
+
+            // Statistically less probable
+            (PrimitiveType::Int, PrimitivePrimitiveType::F64) => return Ok((right, Type::Primitive(PrimitiveRef { ty: PrimitiveType::F64, tkn: l.tkn.clone() }))),
+            (PrimitiveType::UInt, PrimitivePrimitiveType::F64) => return Ok((right, Type::Primitive(PrimitiveRef { ty: PrimitiveType::F64, tkn: l.tkn.clone() }))),
+            _ => {}
+        }
+
+        Err(ParseErrType::InvalidImplicitCast(left, right))
+    }
 }
 
 impl Display for Type {
@@ -97,6 +132,7 @@ impl Display for Type {
         let data = match self {
             Type::Void => "()".to_string(),
             Type::Never => "!".to_string(),
+            Type::Builtin(ty) => ty.to_string(),
             Type::Primitive(ty) => ty.to_string(),
             Type::StructRef(ty) => ty.to_string(),
             Type::ArrayOf(ty) => ty.to_string(),
@@ -115,6 +151,7 @@ impl PartialEq for Type {
             // addendum: this fixes `return { return 0; };` from failing, so true seems like a good idea
             (Type::Never, _) | (_, Type::Never) => true,
             (Type::Void, Type::Void) => true,
+            (Type::Builtin(a), Type::Builtin(b)) => a == b,
             (Type::Primitive(a), Type::Primitive(b)) => a == b,
             (Type::StructRef(a), Type::StructRef(b)) => a == b,
             (Type::ArrayOf(a), Type::ArrayOf(b)) => a == b,
@@ -142,6 +179,26 @@ impl PartialEq for PrimitiveRef {
 impl Eq for PrimitiveRef {}
 
 impl Display for PrimitiveRef {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        Display::fmt(&self.ty, f)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct BuiltinRef {
+    pub ty: BuiltinType,
+    pub tkn: TokCtx
+}
+
+impl PartialEq for BuiltinRef {
+    fn eq(&self, other: &Self) -> bool {
+        self.ty == other.ty
+    }
+}
+
+impl Eq for BuiltinRef {}
+
+impl Display for BuiltinRef {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         Display::fmt(&self.ty, f)
     }

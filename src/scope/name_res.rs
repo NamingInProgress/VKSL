@@ -2,10 +2,11 @@ use crate::{critical_error, parser};
 use crate::parser::mods::ResMods;
 use crate::scope::ast::expr::{AccessExpr, AccessFnCallExpr, ArrayExpr, AsExpr, AssignExpr, BinExpr, BlockExpr, BuiltinFnCallExpr, ConstructExpr, ConstructorExpr, Expr, FieldInit, FnCallExpr, IfExpr, IndexExpr, LitExpr, NonuniformExpr, PostFixExpr, PreFixExpr, TernaryExpr, ThisExpr, TupleAccessExpr, TupleExpr, UnaryExpr, VarExpr};
 use crate::scope::ast::stmt::{BlockStmt, BreakStmt, CompoundStmt, ConstDeclStmt, ContinueStmt, ExprStmt, ExtensionStmt, ForStmt, IfStmt, InputStmt, MethodDeclStmt, OutputStmt, ProvideStmt, PushConstantsStmt, ReturnStmt, SemiStmt, Stmt, StructStmt, UniformStmt, VarDeclStmt, WhileStmt, YieldStmt};
-use crate::scope::ast::ty::{ArrayType, PrimitiveRef, StructDef, StructRef, TupleDef, Type};
+use crate::scope::ast::ty::{ArrayType, BuiltinRef, PrimitiveRef, StructDef, StructRef, TupleDef, Type};
 use crate::scope::ast::{Ast, Ident};
 use crate::scope::{FieldSym, FnParamSym, FnSym, SharedScope, StructSym, Symbol, SymbolId, SymbolSpecies, UniformSym, VarSym, COUNTER_ID};
 use std::collections::hash_map::Entry;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::str::FromStr;
 use mvutils::enum_val_ref;
@@ -214,8 +215,9 @@ fn make_uniform(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::U
 fn make_struct(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast::StructStmt) -> Result<(SharedScope, Vec<MethodDeclStmt>)> {
     let Some(struct_scope) = stmt.fut_scope else { critical_error!() };
 
-    let mut fields = vec![];
+    let mut fields =  vec![];
     for field in stmt.fields {
+        let name = field.name.val.clone();
         let f_id = make_symbol(field.name.clone(), SymbolSpecies::Ident, &struct_scope, |id| Ok(Symbol::Field(FieldSym {
             name: Ident::convert(field.name, id),
             colon_tkn: field.colon_tkn,
@@ -248,6 +250,8 @@ fn make_struct(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast:
 
         let block = Box::new(conv_stmt(*method.block, &fn_scope)?);
         let return_type = conv_type_opt(method.return_type, r_struct_scope)?.unwrap_or(Type::Void);
+
+        let name = method.name.val.clone();
 
         let symbol = make_symbol(method.name.clone(), SymbolSpecies::Fn, &struct_scope, |id| Ok(Symbol::Function(FnSym {
             id,
@@ -599,6 +603,7 @@ pub fn conv_expr(expr: PExpr, current_scope: &SharedScope) -> Result<Expr> {
                 dot_tkn: e.dot_tkn,
                 child: resolve_access(e.child, current_scope),
                 ty: None,
+                parent_ty: None,
             })
         }
         PExpr::Variable(e) => {
@@ -849,5 +854,6 @@ pub fn conv_type(ty: PType, current_scope: &SharedScope) -> Result<Type> {
                 debug_name,
             }.into())
         }
+        PType::BuiltinType(ty, tkn) => Type::Builtin(BuiltinRef { ty, tkn })
     })
 }

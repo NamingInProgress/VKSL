@@ -2,8 +2,8 @@ use crate::parser::ast::{PrimitivePrimitiveType, PrimitiveType};
 use crate::parser::err::{ParseErr, ParseErrType};
 use crate::scope::ast::expr::{Expr, LitExpr};
 use crate::scope::ast::stmt::{ExprStmt, Stmt};
-use crate::scope::ast::ty::{ArrayType, CastTarget, StructRef, TupleDef, Type};
-use crate::scope::ast::{ty, Ast, Literal};
+use crate::scope::ast::ty::{ArrayType, StructRef, TupleDef, Type};
+use crate::scope::ast::{Ast, Literal};
 use crate::scope::{SharedScope, SwizzlePart, Symbol};
 use crate::token::utils::generate_dummy_expression;
 use crate::token::{Operator, TokCtx};
@@ -45,26 +45,26 @@ impl<'compiler> ConstEval<'compiler> {
 
     fn handle_stmt(&mut self, stmt: Stmt, scope: &SharedScope) -> parser::Result<Stmt> {
         macro_rules! optional_stmt {
-        ($s:ident,$f:ident) => {
-            if let Some(stmt) = $s.$f.take() {
-                $s.$f = Some(Box::new(self.handle_stmt(*stmt, scope)?))
-            }
-        };
-    }
+            ($s:ident,$f:ident) => {
+                if let Some(stmt) = $s.$f.take() {
+                    $s.$f = Some(Box::new(self.handle_stmt(*stmt, scope)?))
+                }
+            };
+        }
         macro_rules! optional_expr {
-        ($s:ident,$f:ident) => {
-            if let Some(expr) = $s.$f.take() {
-                $s.$f = Some(self.handle_non_const_expr(expr, scope)?)
-            }
-        };
-    }
+            ($s:ident,$f:ident) => {
+                if let Some(expr) = $s.$f.take() {
+                    $s.$f = Some(self.handle_non_const_expr(expr, scope)?)
+                }
+            };
+        }
         macro_rules! optional_ty {
-        ($s:ident,$f:ident,$scope:ident) => {
-            if let Some(ty) = $s.$f.take() {
-                $s.$f = Some(self.handle_type(ty, $scope)?);
-            }
-        };
-    }
+            ($s:ident,$f:ident,$scope:ident) => {
+                if let Some(ty) = $s.$f.take() {
+                    $s.$f = Some(self.handle_type(ty, $scope)?);
+                }
+            };
+        }
         Ok(match stmt {
             Stmt::If(mut s) => {
                 s.cond = self.handle_non_const_expr(s.cond, scope)?;
@@ -248,6 +248,7 @@ impl<'compiler> ConstEval<'compiler> {
     fn handle_type(&mut self, ty: Type, scope: &SharedScope) -> parser::Result<Type> {
         match ty {
             Type::Primitive(p) => Ok(Type::Primitive(p)),
+            Type::Builtin(ty) => Ok(Type::Builtin(ty)),
             Type::ArrayOf(mut a) => {
                 if let Some(dim) = a.dimension.take() {
                     let value = self.handle_const_expr(*dim, scope)?;
@@ -291,38 +292,38 @@ impl<'compiler> ConstEval<'compiler> {
             Type::StructDef(mut s) => {
                 let struct_scope = &s.scope;
                 symbol!((scope => s.sym) as mut Struct, sym => {
-                if sym.resolved_fields.is_none() {
-                    let mut resolved_fields = HashMap::new();
-                    sym.is_currently_being_visited = true;
-                    for field in &sym.fields {
-                        symbol!((struct_scope => *field) as mut Field, field_sym => {
-                            field_sym.ty = self.handle_type(field_sym.ty.clone(), scope)?;
-                            resolved_fields.insert(field_sym.name.val.clone(), field_sym.ty.clone());
-                        });
-                    }
-                    sym.is_currently_being_visited = false;
-                    sym.resolved_fields = Some(resolved_fields);
-                }
-
-                let mut new_methods = Vec::with_capacity(s.methods.len());
-                for mut meth_body in s.methods.drain(..) {
-                    let sub_scope = &meth_body.scope;
-                    symbol!((scope => meth_body.symbol) as mut Function, sym => {
-                        for field in &sym.params {
-                            symbol!((sub_scope => *field) as mut FnParam, field_sym => {
-                                field_sym.ty = self.handle_type(field_sym.ty.clone(), sub_scope)?;
+                    if sym.resolved_fields.is_none() {
+                        let mut resolved_fields = HashMap::new();
+                        sym.is_currently_being_visited = true;
+                        for field in &sym.fields {
+                            symbol!((struct_scope => *field) as mut Field, field_sym => {
+                                field_sym.ty = self.handle_type(field_sym.ty.clone(), scope)?;
+                                resolved_fields.insert(field_sym.name.val.clone(), field_sym.ty.clone());
                             });
                         }
-                        sym.return_type = self.handle_type(sym.return_type.clone(), sub_scope)?;
+                        sym.is_currently_being_visited = false;
+                        sym.resolved_fields = Some(resolved_fields);
+                    }
+
+                    let mut new_methods = Vec::with_capacity(s.methods.len());
+                    for mut meth_body in s.methods.drain(..) {
+                        let sub_scope = &meth_body.scope;
+                        symbol!((scope => meth_body.symbol) as mut Function, sym => {
+                            for field in &sym.params {
+                                symbol!((sub_scope => *field) as mut FnParam, field_sym => {
+                                    field_sym.ty = self.handle_type(field_sym.ty.clone(), sub_scope)?;
+                                });
+                            }
+                            sym.return_type = self.handle_type(sym.return_type.clone(), sub_scope)?;
 
 
-                        meth_body.block = Box::new(self.handle_stmt(*meth_body.block, scope)?);
-                        new_methods.push(meth_body);
-                    });
-                }
+                            meth_body.block = Box::new(self.handle_stmt(*meth_body.block, scope)?);
+                            new_methods.push(meth_body);
+                        });
+                    }
 
-                s.methods = new_methods;
-            });
+                    s.methods = new_methods;
+                });
 
                 Ok(Type::StructDef(s))
             }
@@ -776,7 +777,7 @@ impl<'compiler> ConstEval<'compiler> {
             Expr::As(a) => {
                 let literal = self.handle_const_expr(*a.expr, scope)?;
 
-                let Some(ty) = a.target_ty.as_cast() else {
+                let Type::Primitive(to) = a.target_ty else {
                     return Err(ParseErr {
                         ty: ParseErrType::CannotCastToType(a.target_ty),
                         ctx: a.as_tkn,
@@ -784,55 +785,34 @@ impl<'compiler> ConstEval<'compiler> {
                     })
                 };
 
-                let Type::Primitive(prim_ty) = a.target_ty.clone() else { unreachable!() };
-
                 let lit_ty = literal.lit.ty();
 
-                macro_rules! quick_cast {
-                ($ty:ident, $val:ident, $not:literal) => {
-                    match $ty {
-                        CastTarget::F32 => Literal::FloatLit($val as f32),
-                        CastTarget::F64 => Literal::DoubleLit($val as f64),
-                        CastTarget::Int => Literal::IntLit($val as i32),
-                        CastTarget::Uint => Literal::UIntLit($val as u32),
-                        CastTarget::Bool => Literal::BoolLit($val != $not),
-                    }
-                };
-            }
-
-                let lit = match literal.lit {
-                    Literal::BoolLit(val) => {
-                        match ty {
-                            CastTarget::F32 => Literal::FloatLit(val as i32 as f32),
-                            CastTarget::F64 => Literal::DoubleLit(val as i64 as f64),
-                            CastTarget::Int => Literal::IntLit(val as i32),
-                            CastTarget::Uint => Literal::UIntLit(val as u32),
-                            CastTarget::Bool => Literal::BoolLit(val),
-                        }
-                    }
-                    Literal::IntLit(val) => {
-                        quick_cast!(ty, val, 0)
-                    }
-                    Literal::UIntLit(val) => {
-                        quick_cast!(ty, val, 0)
-                    }
-                    Literal::FloatLit(val) => {
-                        quick_cast!(ty, val, 0.0)
-                    }
-                    Literal::DoubleLit(val) => {
-                        quick_cast!(ty, val, 0.0)
-                    }
-                    _ => return Err(ParseErr {
-                        ty: ParseErrType::CannotCastToType(lit_ty),
-                        ctx: literal.lit_tkn,
-                        hint: Some("only primitive types like `int` and `f32` may be cast using `as`".to_string()),
+                let Type::Primitive(from) = lit_ty else {
+                    return Err(ParseErr {
+                        ty: ParseErrType::CannotCastFromType(lit_ty),
+                        ctx: a.as_tkn,
+                        hint: Some("only primitive types like `int` or `f32` may be cast".to_string()),
                     })
                 };
 
+                if !from.ty.is_castable(to.ty) {
+                    let hint = if let Some(middleman) = from.ty.in_between_cast_type(to.ty) {
+                        Some(format!("try adding an in between cast: `{} as {} as {}`", literal.lit_tkn, middleman, to.ty))
+                    } else { None };
+
+                    return Err(ParseErr {
+                        ty: ParseErrType::InvalidCast(from.ty, to.ty),
+                        ctx: a.as_tkn,
+                        hint,
+                    });
+                }
+
+                let lit = literal.lit.cast_unchecked(to.ty);
+
                 Ok(LitExpr {
                     lit,
-                    lit_tkn: TokCtx::merge(literal.lit_tkn, prim_ty.tkn),
-                    ty: Some(a.target_ty),
+                    lit_tkn: TokCtx::merge(literal.lit_tkn, to.tkn.clone()),
+                    ty: Some(Type::Primitive(to)),
                 })
             }
             Expr::Array(a) => {
@@ -1072,243 +1052,243 @@ impl<'compiler> ConstEval<'compiler> {
     #[allow(clippy::unnecessary_cast, unused_comparisons)]
     fn apply_bin_op(&mut self, lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser::Result<LitExpr> {
         macro_rules! single_type_binop {
-        (
-            $op:literal,
-            ($($t1:ident),*),
-            ($($t2:ident),*),
-            ($($t3:ident),*),
-            ($name1:ident, $name2:ident) => $expr:expr
-        ) => {
-            match (lhs.lit, rhs.lit) {
-                $(
-                    (Literal::$t1($name1), Literal::$t1($name2)) => Ok(Literal::$t1($expr)),
-                )*
-                $(
-                    (Literal::$t2(a), Literal::$t2(b)) => Ok(Literal::$t2(__inner_map2(a, b, |$name1, $name2| $expr))),
-                )*
-                $(
-                    (Literal::$t3(a), Literal::$t3(b)) => Ok(Literal::$t3(__inner_map2(a, b, |a, b| __inner_map2(a, b, |$name1, $name2| $expr)))),
-                )*
-                (a, b) => {
-                    Err(ParseErr {
-                        ty: ParseErrType::InvalidBinaryOperationForTypes(a.ty(), b.ty(), op),
-                        hint: Some(format!("Try removing the {} operator: `{}`", lhs.lit_tkn, $op)),
-                        ctx,
-                    })
+            (
+                $op:literal,
+                ($($t1:ident),*),
+                ($($t2:ident),*),
+                ($($t3:ident),*),
+                ($name1:ident, $name2:ident) => $expr:expr
+            ) => {
+                match (lhs.lit, rhs.lit) {
+                    $(
+                        (Literal::$t1($name1), Literal::$t1($name2)) => Ok(Literal::$t1($expr)),
+                    )*
+                    $(
+                        (Literal::$t2(a), Literal::$t2(b)) => Ok(Literal::$t2(__inner_map2(a, b, |$name1, $name2| $expr))),
+                    )*
+                    $(
+                        (Literal::$t3(a), Literal::$t3(b)) => Ok(Literal::$t3(__inner_map2(a, b, |a, b| __inner_map2(a, b, |$name1, $name2| $expr)))),
+                    )*
+                    (a, b) => {
+                        Err(ParseErr {
+                            ty: ParseErrType::InvalidBinaryOperationForTypes(a.ty(), b.ty(), op),
+                            hint: Some(format!("Try removing the {} operator: `{}`", lhs.lit_tkn, $op)),
+                            ctx,
+                        })
+                    }
                 }
-            }
-        };
-    }
+            };
+        }
 
         macro_rules! single_type_binop_to_bool {
-        (
-            ($($t1:ident),*),
-            ($name1:ident, $name2:ident) => $expr:expr,
-        ) => {{
-            let (l, r) = Literal::try_cast(lhs.lit, rhs.lit).map_err(|t| ParseErr {
-                ty: t,
-                hint: Some("Try using types that can be implicitly cast".to_string()),
-                ctx: ctx.clone()
-            })?;
-            match (l, r) {
-                $(
-                    (Literal::$t1($name1), Literal::$t1($name2)) => Ok(Literal::BoolLit($expr)),
-                )*
-                (a, b) => {
-                    Err(ParseErr {
-                        ty: ParseErrType::InvalidBinaryOperationForTypes(a.ty(), b.ty(), op),
-                        hint: Some(format!("Try removing the {} operator: `{}`", lhs.lit_tkn, op)),
-                        ctx,
-                    })
+            (
+                ($($t1:ident),*),
+                ($name1:ident, $name2:ident) => $expr:expr,
+            ) => {{
+                let (l, r) = Literal::try_cast(lhs.lit, rhs.lit).map_err(|t| ParseErr {
+                    ty: t,
+                    hint: Some("Try using types that can be implicitly cast".to_string()),
+                    ctx: ctx.clone()
+                })?;
+                match (l, r) {
+                    $(
+                        (Literal::$t1($name1), Literal::$t1($name2)) => Ok(Literal::BoolLit($expr)),
+                    )*
+                    (a, b) => {
+                        Err(ParseErr {
+                            ty: ParseErrType::InvalidBinaryOperationForTypes(a.ty(), b.ty(), op),
+                            hint: Some(format!("Try removing the {} operator: `{}`", lhs.lit_tkn, op)),
+                            ctx,
+                        })
+                    }
                 }
-            }
-        }};
-    }
+            }};
+        }
 
         macro_rules! shift_type_pattern_binop {
-        (
-            $op:literal,
-            ($a:ident, $b:ident) => $e:expr,
-            ($ga:ident, $gb:ident),
-            ($($ts:ident),*),
-            ($($tma:ident),*),
-            ($($tmb:ident => ($($tm:ident),*)),*)
-        ) => {
-            shift_type_pattern_binop!(
-                @construct $op,
-                ($a, $b) => $e,
-                ($($ts => ($ga, $gb)),*),
-                ($($tma => ($ga, $gb)),*),
-                ($($tmb => ($($tm),*)),*)
-            )
-        };
+            (
+                $op:literal,
+                ($a:ident, $b:ident) => $e:expr,
+                ($ga:ident, $gb:ident),
+                ($($ts:ident),*),
+                ($($tma:ident),*),
+                ($($tmb:ident => ($($tm:ident),*)),*)
+            ) => {
+                shift_type_pattern_binop!(
+                    @construct $op,
+                    ($a, $b) => $e,
+                    ($($ts => ($ga, $gb)),*),
+                    ($($tma => ($ga, $gb)),*),
+                    ($($tmb => ($($tm),*)),*)
+                )
+            };
 
-        (
-            @construct $op:literal,
-            ($a:ident, $b:ident) => $e:expr,
-            ($($ts:ident => ($($tsa:ident),*)),*),
-            ($($tma:ident => ($($tsb:ident),*)),*),
-            ($($tmb:ident => ($($tm:ident),*)),*)
-        ) => {
-            shift_type_pattern_binop!(
-                @build $op,
-                ($a, $b) => $e,
-                ( $($( ($ts, $tsa) ),*),* ),
-                ( $($( ($tma, $tsb) ),*),* ),
-                ( $($( ($tmb, $tm) ),*),* )
-            )
-        };
+            (
+                @construct $op:literal,
+                ($a:ident, $b:ident) => $e:expr,
+                ($($ts:ident => ($($tsa:ident),*)),*),
+                ($($tma:ident => ($($tsb:ident),*)),*),
+                ($($tmb:ident => ($($tm:ident),*)),*)
+            ) => {
+                shift_type_pattern_binop!(
+                    @build $op,
+                    ($a, $b) => $e,
+                    ( $($( ($ts, $tsa) ),*),* ),
+                    ( $($( ($tma, $tsb) ),*),* ),
+                    ( $($( ($tmb, $tm) ),*),* )
+                )
+            };
 
-        (
-            @build $op:literal,
-            ($a:ident, $b:ident) => $e:expr,
-            ($(($ts:ident, $tsa:ident)),*),
-            ($(($tma:ident, $tsb:ident)),*),
-            ($(($tmb:ident, $tm:ident)),*)
-        ) => {
-            match (lhs.lit, rhs.lit) {
-                $(
-                    (Literal::$ts($a), Literal::$tsa($b)) => {
-                        if $b < 0 {
-                            Err(ParseErr {
-                                ty: ParseErrType::NegativeBitShift,
-                                hint: Some(format!("Try making the shift positive: `{} {} -{}`", lhs.lit_tkn, $op, rhs.lit_tkn)),
-                                ctx: rhs.lit_tkn.clone(),
-                            })
-                        } else {
-                            Ok(Literal::$ts($e))
+            (
+                @build $op:literal,
+                ($a:ident, $b:ident) => $e:expr,
+                ($(($ts:ident, $tsa:ident)),*),
+                ($(($tma:ident, $tsb:ident)),*),
+                ($(($tmb:ident, $tm:ident)),*)
+            ) => {
+                match (lhs.lit, rhs.lit) {
+                    $(
+                        (Literal::$ts($a), Literal::$tsa($b)) => {
+                            if $b < 0 {
+                                Err(ParseErr {
+                                    ty: ParseErrType::NegativeBitShift,
+                                    hint: Some(format!("Try making the shift positive: `{} {} -{}`", lhs.lit_tkn, $op, rhs.lit_tkn)),
+                                    ctx: rhs.lit_tkn.clone(),
+                                })
+                            } else {
+                                Ok(Literal::$ts($e))
+                            }
                         }
-                    }
-                )*
+                    )*
 
-                $(
-                    (Literal::$tma(a), Literal::$tsb($b)) => {
-                        if $b < 0 {
-                            Err(ParseErr {
-                                ty: ParseErrType::NegativeBitShift,
-                                hint: Some(format!("Try making the shift positive: `{} {} -{}`", lhs.lit_tkn, $op, rhs.lit_tkn)),
-                                ctx: rhs.lit_tkn.clone(),
-                            })
-                        } else {
-                            Ok(Literal::$tma(a.map(|$a| $e)))
+                    $(
+                        (Literal::$tma(a), Literal::$tsb($b)) => {
+                            if $b < 0 {
+                                Err(ParseErr {
+                                    ty: ParseErrType::NegativeBitShift,
+                                    hint: Some(format!("Try making the shift positive: `{} {} -{}`", lhs.lit_tkn, $op, rhs.lit_tkn)),
+                                    ctx: rhs.lit_tkn.clone(),
+                                })
+                            } else {
+                                Ok(Literal::$tma(a.map(|$a| $e)))
+                            }
                         }
-                    }
-                )*
+                    )*
 
-                $(
-                    (Literal::$tmb(a), Literal::$tm(b)) => {
-                        if b.iter().any(|b| *b < 0) {
-                            Err(ParseErr {
-                                ty: ParseErrType::NegativeBitShift,
-                                hint: Some(format!("Try making the shift positive: `{} {} -{}`", lhs.lit_tkn, $op, rhs.lit_tkn)),
-                                ctx: rhs.lit_tkn.clone(),
-                            })
-                        } else {
-                            Ok(Literal::$tmb(__inner_map2(a, b, |$a, $b| $e)))
+                    $(
+                        (Literal::$tmb(a), Literal::$tm(b)) => {
+                            if b.iter().any(|b| *b < 0) {
+                                Err(ParseErr {
+                                    ty: ParseErrType::NegativeBitShift,
+                                    hint: Some(format!("Try making the shift positive: `{} {} -{}`", lhs.lit_tkn, $op, rhs.lit_tkn)),
+                                    ctx: rhs.lit_tkn.clone(),
+                                })
+                            } else {
+                                Ok(Literal::$tmb(__inner_map2(a, b, |$a, $b| $e)))
+                            }
                         }
-                    }
-                )*
+                    )*
 
-                (a, b) => {
-                    Err(ParseErr {
-                        ty: ParseErrType::InvalidBinaryOperationForTypes(a.ty(), b.ty(), op),
-                        hint: Some(format!("Try removing the {} operator: `{}`", lhs.lit_tkn, $op)),
+                    (a, b) => {
+                        Err(ParseErr {
+                            ty: ParseErrType::InvalidBinaryOperationForTypes(a.ty(), b.ty(), op),
+                            hint: Some(format!("Try removing the {} operator: `{}`", lhs.lit_tkn, $op)),
+                            ctx,
+                        })
+                    }
+                }
+            };
+        }
+
+        macro_rules! multi_type_binop {
+            (
+                ($($t1:ident),*),
+                ($($t2:ident),*),
+                ($($t3:ident),*),
+                ($($t4:ident),*),
+                ($name1:ident, $name2:ident) => $expr:expr
+            ) => {{
+                let (l, r) = Literal::try_cast(lhs.lit, rhs.lit).map_err(|t| ParseErr {
+                    ty: t,
+                    hint: Some("Try using types that can be implicitly cast".to_string()),
+                    ctx: ctx.clone()
+                })?;
+                match (l, r) {
+                    $(
+                        (Literal::$t1($name1), Literal::$t1($name2)) => Ok(Literal::$t1($expr))
+                    ),*,
+                    $(
+                        (Literal::$t2(a), Literal::$t2(b)) => Ok(Literal::$t2(a.into_iter().zip(b.into_iter()).map(|($name1, $name2)| $expr).collect_array::<2>().unwrap()))
+                    ),*,
+                    $(
+                        (Literal::$t3(a), Literal::$t3(b)) => Ok(Literal::$t3(a.into_iter().zip(b.into_iter()).map(|($name1, $name2)| $expr).collect_array::<3>().unwrap()))
+                    ),*,
+                    $(
+                        (Literal::$t4(a), Literal::$t4(b)) => Ok(Literal::$t4(a.into_iter().zip(b.into_iter()).map(|($name1, $name2)| $expr).collect_array::<4>().unwrap()))
+                    ),*,
+
+                    $(
+                        (Literal::$t2(a), Literal::$t1($name2)) => Ok(Literal::$t2(a.map(|$name1| $expr)))
+                    ),*,
+                    $(
+                        (Literal::$t3(a), Literal::$t1($name2)) => Ok(Literal::$t3(a.map(|$name1| $expr)))
+                    ),*,
+                    $(
+                        (Literal::$t4(a), Literal::$t1($name2)) => Ok(Literal::$t4(a.map(|$name1| $expr)))
+                    ),*,
+
+                    $(
+                        (Literal::$t1($name1), Literal::$t2(a)) => Ok(Literal::$t2(a.map(|$name2| $expr)))
+                    ),*,
+                    $(
+                        (Literal::$t1($name1), Literal::$t3(a)) => Ok(Literal::$t3(a.map(|$name2| $expr)))
+                    ),*,
+                    $(
+                        (Literal::$t1($name1), Literal::$t4(a)) => Ok(Literal::$t4(a.map(|$name2| $expr)))
+                    ),*,
+                    (l, r) => Err(ParseErr {
+                        ty: ParseErrType::InvalidBinaryOperationForTypes(l.ty(), r.ty(), op),
+                        hint: Some(format!("Try using valid types for the `{op}` operator")),
                         ctx,
                     })
                 }
-            }
-        };
-    }
-
-        macro_rules! multi_type_binop {
-        (
-            ($($t1:ident),*),
-            ($($t2:ident),*),
-            ($($t3:ident),*),
-            ($($t4:ident),*),
-            ($name1:ident, $name2:ident) => $expr:expr
-        ) => {{
-            let (l, r) = Literal::try_cast(lhs.lit, rhs.lit).map_err(|t| ParseErr {
-                ty: t,
-                hint: Some("Try using types that can be implicitly cast".to_string()),
-                ctx: ctx.clone()
-            })?;
-            match (l, r) {
-                $(
-                    (Literal::$t1($name1), Literal::$t1($name2)) => Ok(Literal::$t1($expr))
-                ),*,
-                $(
-                    (Literal::$t2(a), Literal::$t2(b)) => Ok(Literal::$t2(a.into_iter().zip(b.into_iter()).map(|($name1, $name2)| $expr).collect_array::<2>().unwrap()))
-                ),*,
-                $(
-                    (Literal::$t3(a), Literal::$t3(b)) => Ok(Literal::$t3(a.into_iter().zip(b.into_iter()).map(|($name1, $name2)| $expr).collect_array::<3>().unwrap()))
-                ),*,
-                $(
-                    (Literal::$t4(a), Literal::$t4(b)) => Ok(Literal::$t4(a.into_iter().zip(b.into_iter()).map(|($name1, $name2)| $expr).collect_array::<4>().unwrap()))
-                ),*,
-
-                $(
-                    (Literal::$t2(a), Literal::$t1($name2)) => Ok(Literal::$t2(a.map(|$name1| $expr)))
-                ),*,
-                $(
-                    (Literal::$t3(a), Literal::$t1($name2)) => Ok(Literal::$t3(a.map(|$name1| $expr)))
-                ),*,
-                $(
-                    (Literal::$t4(a), Literal::$t1($name2)) => Ok(Literal::$t4(a.map(|$name1| $expr)))
-                ),*,
-
-                $(
-                    (Literal::$t1($name1), Literal::$t2(a)) => Ok(Literal::$t2(a.map(|$name2| $expr)))
-                ),*,
-                $(
-                    (Literal::$t1($name1), Literal::$t3(a)) => Ok(Literal::$t3(a.map(|$name2| $expr)))
-                ),*,
-                $(
-                    (Literal::$t1($name1), Literal::$t4(a)) => Ok(Literal::$t4(a.map(|$name2| $expr)))
-                ),*,
-                (l, r) => Err(ParseErr {
-                    ty: ParseErrType::InvalidBinaryOperationForTypes(l.ty(), r.ty(), op),
-                    hint: Some(format!("Try using valid types for the `{op}` operator")),
-                    ctx,
-                })
-            }
-        }};
-    }
+            }};
+        }
 
         macro_rules! matrix_add_sub {
-        (
-            $(
-                ($ty:ident, $cols:literal, $rows:literal)
-            ),* $(,)?
-            ;
-            ($name1:ident, $name2:ident) => $expr:expr
-        ) => {
-            match (lhs.lit, rhs.lit) {
+            (
                 $(
-                    (Literal::$ty(a), Literal::$ty(b)) => {
-                        let result = a.into_iter()
-                            .zip(b.into_iter())
-                            .map(|(row_a, row_b)| {
-                                row_a.into_iter()
-                                    .zip(row_b.into_iter())
-                                    .map(|($name1, $name2)| $expr)
-                                    .collect_array::<$cols>()
-                                    .unwrap()
-                            })
-                            .collect_array::<$rows>()
-                            .unwrap();
+                    ($ty:ident, $cols:literal, $rows:literal)
+                ),* $(,)?
+                ;
+                ($name1:ident, $name2:ident) => $expr:expr
+            ) => {
+                match (lhs.lit, rhs.lit) {
+                    $(
+                        (Literal::$ty(a), Literal::$ty(b)) => {
+                            let result = a.into_iter()
+                                .zip(b.into_iter())
+                                .map(|(row_a, row_b)| {
+                                    row_a.into_iter()
+                                        .zip(row_b.into_iter())
+                                        .map(|($name1, $name2)| $expr)
+                                        .collect_array::<$cols>()
+                                        .unwrap()
+                                })
+                                .collect_array::<$rows>()
+                                .unwrap();
 
-                        Ok(Literal::$ty(result))
-                    }
-                )*
-                (l, r) => Err(ParseErr {
-                    ty: ParseErrType::InvalidBinaryOperationForTypes(l.ty(), r.ty(), op),
-                    hint: Some(format!("Try using valid types for the `{op}` operator")),
-                    ctx,
-                }),
-            }
-        };
-    }
+                            Ok(Literal::$ty(result))
+                        }
+                    )*
+                    (l, r) => Err(ParseErr {
+                        ty: ParseErrType::InvalidBinaryOperationForTypes(l.ty(), r.ty(), op),
+                        hint: Some(format!("Try using valid types for the `{op}` operator")),
+                        ctx,
+                    }),
+                }
+            };
+        }
 
         match op {
             Operator::And => {
@@ -1356,12 +1336,12 @@ impl<'compiler> ConstEval<'compiler> {
             Operator::Plus => {
                 if !lhs.lit.is_matrix() && !rhs.lit.is_matrix() {
                     let lit = multi_type_binop!(
-                    (IntLit, UIntLit, FloatLit, DoubleLit),
-                    (IVec2, UVec2, Vec2, DVec2),
-                    (IVec3, UVec3, Vec3, DVec3),
-                    (IVec4, UVec4, Vec4, DVec4),
-                    (a, b) => a + b
-                )?;
+                        (IntLit, UIntLit, FloatLit, DoubleLit),
+                        (IVec2, UVec2, Vec2, DVec2),
+                        (IVec3, UVec3, Vec3, DVec3),
+                        (IVec4, UVec4, Vec4, DVec4),
+                        (a, b) => a + b
+                    )?;
 
                     return Ok(LitExpr {
                         ty: Some(lit.ty()),
@@ -1371,30 +1351,30 @@ impl<'compiler> ConstEval<'compiler> {
                 }
 
                 let lit = matrix_add_sub!(
-                (Mat2, 2, 2),
-                (Mat3, 3, 3),
-                (Mat4, 4, 4),
+                    (Mat2, 2, 2),
+                    (Mat3, 3, 3),
+                    (Mat4, 4, 4),
 
-                (Mat2x3, 2, 3),
-                (Mat2x4, 2, 4),
-                (Mat3x2, 3, 2),
-                (Mat3x4, 3, 4),
-                (Mat4x2, 4, 2),
-                (Mat4x3, 4, 3),
+                    (Mat2x3, 2, 3),
+                    (Mat2x4, 2, 4),
+                    (Mat3x2, 3, 2),
+                    (Mat3x4, 3, 4),
+                    (Mat4x2, 4, 2),
+                    (Mat4x3, 4, 3),
 
-                (DMat2, 2, 2),
-                (DMat3, 3, 3),
-                (DMat4, 4, 4),
+                    (DMat2, 2, 2),
+                    (DMat3, 3, 3),
+                    (DMat4, 4, 4),
 
-                (DMat2x3, 2, 3),
-                (DMat2x4, 2, 4),
-                (DMat3x2, 3, 2),
-                (DMat3x4, 3, 4),
-                (DMat4x2, 4, 2),
-                (DMat4x3, 4, 3);
+                    (DMat2x3, 2, 3),
+                    (DMat2x4, 2, 4),
+                    (DMat3x2, 3, 2),
+                    (DMat3x4, 3, 4),
+                    (DMat4x2, 4, 2),
+                    (DMat4x3, 4, 3);
 
-                (x, y) => x + y
-            )?;
+                    (x, y) => x + y
+                )?;
 
                 Ok(LitExpr {
                     ty: Some(lit.ty()),
@@ -1406,12 +1386,12 @@ impl<'compiler> ConstEval<'compiler> {
             Operator::Minus => {
                 if !lhs.lit.is_matrix() && !rhs.lit.is_matrix() {
                     let lit = multi_type_binop!(
-                    (IntLit, UIntLit, FloatLit, DoubleLit),
-                    (IVec2, UVec2, Vec2, DVec2),
-                    (IVec3, UVec3, Vec3, DVec3),
-                    (IVec4, UVec4, Vec4, DVec4),
-                    (a, b) => a - b
-                )?;
+                        (IntLit, UIntLit, FloatLit, DoubleLit),
+                        (IVec2, UVec2, Vec2, DVec2),
+                        (IVec3, UVec3, Vec3, DVec3),
+                        (IVec4, UVec4, Vec4, DVec4),
+                        (a, b) => a - b
+                    )?;
 
                     return Ok(LitExpr {
                         ty: Some(lit.ty()),
@@ -1421,30 +1401,30 @@ impl<'compiler> ConstEval<'compiler> {
                 }
 
                 let lit = matrix_add_sub!(
-                (Mat2, 2, 2),
-                (Mat3, 3, 3),
-                (Mat4, 4, 4),
+                    (Mat2, 2, 2),
+                    (Mat3, 3, 3),
+                    (Mat4, 4, 4),
 
-                (Mat2x3, 2, 3),
-                (Mat2x4, 2, 4),
-                (Mat3x2, 3, 2),
-                (Mat3x4, 3, 4),
-                (Mat4x2, 4, 2),
-                (Mat4x3, 4, 3),
+                    (Mat2x3, 2, 3),
+                    (Mat2x4, 2, 4),
+                    (Mat3x2, 3, 2),
+                    (Mat3x4, 3, 4),
+                    (Mat4x2, 4, 2),
+                    (Mat4x3, 4, 3),
 
-                (DMat2, 2, 2),
-                (DMat3, 3, 3),
-                (DMat4, 4, 4),
+                    (DMat2, 2, 2),
+                    (DMat3, 3, 3),
+                    (DMat4, 4, 4),
 
-                (DMat2x3, 2, 3),
-                (DMat2x4, 2, 4),
-                (DMat3x2, 3, 2),
-                (DMat3x4, 3, 4),
-                (DMat4x2, 4, 2),
-                (DMat4x3, 4, 3);
+                    (DMat2x3, 2, 3),
+                    (DMat2x4, 2, 4),
+                    (DMat3x2, 3, 2),
+                    (DMat3x4, 3, 4),
+                    (DMat4x2, 4, 2),
+                    (DMat4x3, 4, 3);
 
-                (x, y) => x - y
-            )?;
+                    (x, y) => x - y
+                )?;
 
                 Ok(LitExpr {
                     ty: Some(lit.ty()),
@@ -1455,12 +1435,12 @@ impl<'compiler> ConstEval<'compiler> {
             Operator::Mul => {
                 if !lhs.lit.is_matrix() && !rhs.lit.is_matrix() {
                     let lit = multi_type_binop!(
-                    (IntLit, UIntLit, FloatLit, DoubleLit),
-                    (IVec2, UVec2, Vec2, DVec2),
-                    (IVec3, UVec3, Vec3, DVec3),
-                    (IVec4, UVec4, Vec4, DVec4),
-                    (a, b) => a * b
-                )?;
+                        (IntLit, UIntLit, FloatLit, DoubleLit),
+                        (IVec2, UVec2, Vec2, DVec2),
+                        (IVec3, UVec3, Vec3, DVec3),
+                        (IVec4, UVec4, Vec4, DVec4),
+                        (a, b) => a * b
+                    )?;
 
                     return Ok(LitExpr {
                         ty: Some(lit.ty()),
@@ -1473,100 +1453,101 @@ impl<'compiler> ConstEval<'compiler> {
                 let rhs_ty = rhs.lit.ty();
 
                 macro_rules! matrix_scalar_multiplication {
-                (
-                    $lhs:ident, $rhs:ident,
-                    ($($scalar:ident),* $(,)?),
-                    ($($mat:ident),* $(,)?)
-                ) => {{
-                    let (l, r) = Literal::try_cast($lhs, $rhs)
-                        .map_err(|t| ParseErr {
-                            ty: t,
-                            hint: Some("Try using types that can be implicitly cast".to_string()),
-                            ctx: ctx.clone()
-                        })?;
+                    (
+                        $lhs:ident, $rhs:ident,
+                        ($($scalar:ident),* $(,)?),
+                        ($($mat:ident),* $(,)?)
+                    ) => {{
+                        let (l, r) = Literal::try_cast($lhs, $rhs)
+                            .map_err(|t| ParseErr {
+                                ty: t,
+                                hint: Some("Try using types that can be implicitly cast".to_string()),
+                                ctx: ctx.clone()
+                            })?;
 
-                    match (l, r) {
-                        $(
-                            (Literal::$mat(a), Literal::$scalar(b)) => Some(Ok(Literal::$mat(a.map(|row| row.map(|c| b * c))))),
-                        )*
+                        match (l, r) {
+                            $(
+                                (Literal::$mat(a), Literal::$scalar(b)) => Some(Ok(Literal::$mat(a.map(|row| row.map(|c| b * c))))),
+                            )*
 
-                        $(
-                            (Literal::$scalar(b), Literal::$mat(a)) => Some(Ok(Literal::$mat(a.map(|row| row.map(|c| b * c))))),
-                        )*
-                        _ => None
-                    }
-                }};
-            }
+                            $(
+                                (Literal::$scalar(b), Literal::$mat(a)) => Some(Ok(Literal::$mat(a.map(|row| row.map(|c| b * c))))),
+                            )*
+                            _ => None
+                        }
+                    }};
+                }
 
                 macro_rules! matrix_matrix_multiplication {
-                (
-                    $(
-                        ($lhs:ident, $rhs:ident, $lr:literal, $n:literal, $rc:literal, $out:ident)
-                    ),*$(,)?
-                ) => {
-                    match (lhs.lit, rhs.lit) {
+                    (
                         $(
-                            (Literal::$lhs(l), Literal::$rhs(r)) => {
-                                let mut result = [[0.0; $rc]; $lr];
-                                for row in 0..$lr {
-                                    for col in 0..$rc {
-                                        for idx in 0..$n {
-                                            result[row][col] += l[row][idx] * r[idx][col];
+                            ($lhs:ident, $rhs:ident, $lr:literal, $n:literal, $rc:literal, $out:ident)
+                        ),*$(,)?
+                    ) => {
+                        match (lhs.lit, rhs.lit) {
+                            $(
+                                (Literal::$lhs(l), Literal::$rhs(r)) => {
+                                    let mut result = [[0.0; $rc]; $lr];
+                                    for row in 0..$lr {
+                                        for col in 0..$rc {
+                                            for idx in 0..$n {
+                                                result[row][col] += l[row][idx] * r[idx][col];
+                                            }
                                         }
                                     }
+                                    Some(Ok(Literal::$out(result)))
                                 }
-                                Some(Ok(Literal::$out(result)))
-                            }
-                        )*
-                        _ => None
-                    }
-                };
-            }
+                            )*
+                            _ => None
+                        }
+                    };
+                }
 
                 macro_rules! matrix_vector_multiplication {
-                (
-                    $(
-                        ($lhs_vec:ident, $rhs_mat:ident, $n1:literal, $rc:literal, $out1:ident)
-                    ),*;
-
-                    $(
-                        ($lhs_mat:ident, $rhs_vec:ident, $lr:literal, $n2:literal, $out2:ident)
-                    ),*;
-
-                    ($lhs:ident, $rhs:ident) => $code:block
-                ) => {
-                    match (lhs.lit, rhs.lit) {
+                    (
                         $(
-                            (Literal::$lhs_vec(l), Literal::$rhs_mat(r)) => {
-                                let mut result = [0.0; $rc];
-                                for col in 0..$rc {
-                                    for idx in 0..$n1 {
-                                        result[col] += l[idx] * r[idx][col];
-                                    }
-                                }
-                                Some(Ok(Literal::$out1(result)))
-                            }
-                        )*
+                            ($lhs_vec:ident, $rhs_mat:ident, $n1:literal, $rc:literal, $out1:ident)
+                        ),*;
 
                         $(
-                            (Literal::$lhs_mat(l), Literal::$rhs_vec(r)) => {
-                                let mut result = [0.0; $lr];
-                                for row in 0..$lr {
-                                    for idx in 0..$n2 {
-                                        result[row] += l[row][idx] * r[idx];
-                                    }
-                                }
-                                Some(Ok(Literal::$out2(result)))
-                            }
-                        )*
+                            ($lhs_mat:ident, $rhs_vec:ident, $lr:literal, $n2:literal, $out2:ident)
+                        ),*;
 
-                        ($lhs, $rhs) => $code
-                    }
-                };
-            }
+                        ($lhs:ident, $rhs:ident) => $code:block
+                    ) => {
+                        match (lhs.lit, rhs.lit) {
+                            $(
+                                (Literal::$lhs_vec(l), Literal::$rhs_mat(r)) => {
+                                    let mut result = [0.0; $rc];
+                                    for col in 0..$rc {
+                                        for idx in 0..$n1 {
+                                            result[col] += l[idx] * r[idx][col];
+                                        }
+                                    }
+                                    Some(Ok(Literal::$out1(result)))
+                                }
+                            )*
+
+                            $(
+                                (Literal::$lhs_mat(l), Literal::$rhs_vec(r)) => {
+                                    let mut result = [0.0; $lr];
+                                    for row in 0..$lr {
+                                        for idx in 0..$n2 {
+                                            result[row] += l[row][idx] * r[idx];
+                                        }
+                                    }
+                                    Some(Ok(Literal::$out2(result)))
+                                }
+                            )*
+
+                            ($lhs, $rhs) => $code
+                        }
+                    };
+                }
 
                 let mut lit: Option<parser::Result<Literal>> = None;
 
+                // TODO: self-explanatory
                 if lhs.lit.is_matrix() && rhs.lit.is_matrix() {
                     // Cmxn * Cnxp = Cmxp
                     lit = matrix_matrix_multiplication!(
@@ -1575,17 +1556,17 @@ impl<'compiler> ConstEval<'compiler> {
                 );
                 } else {
                     lit = matrix_vector_multiplication!(
-                    (Vec2, Mat2, 2, 2, Vec2),
-                    (Vec2, Mat3x2, 2, 3, Vec3);
-                    (Mat2, Vec2, 2, 2, Vec2),
-                    (Mat2x3, Vec2, 3, 2, Vec3);
+                        (Vec2, Mat2, 2, 2, Vec2),
+                        (Vec2, Mat3x2, 2, 3, Vec3);
+                        (Mat2, Vec2, 2, 2, Vec2),
+                        (Mat2x3, Vec2, 3, 2, Vec3);
 
 
-                    (lhs, rhs) => {matrix_scalar_multiplication!(lhs, rhs,
-                        (FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit),
-                        (Mat2, DMat2, Mat3, DMat3, Mat4, DMat4, Mat2x3, DMat2x3, Mat2x4, DMat2x4, Mat3x2, DMat3x2, Mat3x4, DMat3x4, Mat4x2, DMat4x2, Mat4x3, DMat4x3)
-                    )}
-                );
+                        (lhs, rhs) => {matrix_scalar_multiplication!(lhs, rhs,
+                            (FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit),
+                            (Mat2, DMat2, Mat3, DMat3, Mat4, DMat4, Mat2x3, DMat2x3, Mat2x4, DMat2x4, Mat3x2, DMat3x2, Mat3x4, DMat3x4, Mat4x2, DMat4x2, Mat4x3, DMat4x3)
+                        )}
+                    );
                 }
 
                 if let Some(lit) = lit {
@@ -1606,12 +1587,12 @@ impl<'compiler> ConstEval<'compiler> {
             Operator::Div => {
                 if !lhs.lit.is_matrix() && !rhs.lit.is_matrix() {
                     let lit = multi_type_binop!(
-                    (IntLit, UIntLit, FloatLit, DoubleLit),
-                    (IVec2, UVec2, Vec2, DVec2),
-                    (IVec3, UVec3, Vec3, DVec3),
-                    (IVec4, UVec4, Vec4, DVec4),
-                    (a, b) => a / b
-                )?;
+                        (IntLit, UIntLit, FloatLit, DoubleLit),
+                        (IVec2, UVec2, Vec2, DVec2),
+                        (IVec3, UVec3, Vec3, DVec3),
+                        (IVec4, UVec4, Vec4, DVec4),
+                        (a, b) => a / b
+                    )?;
 
                     return Ok(LitExpr {
                         ty: Some(lit.ty()),
@@ -1629,12 +1610,12 @@ impl<'compiler> ConstEval<'compiler> {
             Operator::Modulo => {
                 if !lhs.lit.is_matrix() && !rhs.lit.is_matrix() {
                     let lit = multi_type_binop!(
-                    (IntLit, UIntLit),
-                    (IVec2, UVec2),
-                    (IVec3, UVec3),
-                    (IVec4, UVec4),
-                    (a, b) => a % b
-                )?;
+                        (IntLit, UIntLit),
+                        (IVec2, UVec2),
+                        (IVec3, UVec3),
+                        (IVec4, UVec4),
+                        (a, b) => a % b
+                    )?;
 
                     return Ok(LitExpr {
                         ty: Some(lit.ty()),
@@ -1652,9 +1633,9 @@ impl<'compiler> ConstEval<'compiler> {
 
             Operator::Greater => {
                 let lit = single_type_binop_to_bool!(
-                (IntLit, UIntLit, FloatLit, DoubleLit),
-                (a, b) => a > b,
-            )?;
+                    (IntLit, UIntLit, FloatLit, DoubleLit),
+                    (a, b) => a > b,
+                )?;
                 Ok(LitExpr {
                     ty: Some(lit.ty()),
                     lit,
@@ -1663,9 +1644,9 @@ impl<'compiler> ConstEval<'compiler> {
             }
             Operator::GreaterEq => {
                 let lit = single_type_binop_to_bool!(
-                (IntLit, UIntLit, FloatLit, DoubleLit),
-                (a, b) => a >= b,
-            )?;
+                    (IntLit, UIntLit, FloatLit, DoubleLit),
+                    (a, b) => a >= b,
+                )?;
                 Ok(LitExpr {
                     ty: Some(lit.ty()),
                     lit,
@@ -1674,9 +1655,9 @@ impl<'compiler> ConstEval<'compiler> {
             }
             Operator::Less => {
                 let lit = single_type_binop_to_bool!(
-                (IntLit, UIntLit, FloatLit, DoubleLit),
-                (a, b) => a < b,
-            )?;
+                    (IntLit, UIntLit, FloatLit, DoubleLit),
+                    (a, b) => a < b,
+                )?;
                 Ok(LitExpr {
                     ty: Some(lit.ty()),
                     lit,
@@ -1685,9 +1666,9 @@ impl<'compiler> ConstEval<'compiler> {
             }
             Operator::LessEq => {
                 let lit = single_type_binop_to_bool!(
-                (IntLit, UIntLit, FloatLit, DoubleLit),
-                (a, b) => a <= b,
-            )?;
+                    (IntLit, UIntLit, FloatLit, DoubleLit),
+                    (a, b) => a <= b,
+                )?;
                 Ok(LitExpr {
                     ty: Some(lit.ty()),
                     lit,
@@ -1719,20 +1700,20 @@ impl<'compiler> ConstEval<'compiler> {
 
             Operator::Lsh => {
                 let lit = shift_type_pattern_binop!(
-                "<<",
-                (a, b) => a.unsigned_shl(b as u32),
-                (IntLit, UIntLit),
-                (IntLit, UIntLit),
-                (IVec2, UVec2, IVec3, UVec3, IVec4, UVec4),
-                (
-                    IVec2 => (IVec2, UVec2),
-                    UVec2 => (IVec2, UVec2),
-                    IVec3 => (IVec3, UVec3),
-                    UVec3 => (IVec3, UVec3),
-                    IVec4 => (IVec4, UVec4),
-                    UVec4 => (IVec4, UVec4)
-                )
-            )?;
+                    "<<",
+                    (a, b) => a.unsigned_shl(b as u32),
+                    (IntLit, UIntLit),
+                    (IntLit, UIntLit),
+                    (IVec2, UVec2, IVec3, UVec3, IVec4, UVec4),
+                    (
+                        IVec2 => (IVec2, UVec2),
+                        UVec2 => (IVec2, UVec2),
+                        IVec3 => (IVec3, UVec3),
+                        UVec3 => (IVec3, UVec3),
+                        IVec4 => (IVec4, UVec4),
+                        UVec4 => (IVec4, UVec4)
+                    )
+                )?;
 
                 Ok(LitExpr {
                     ty: Some(lit.ty()),
@@ -1742,20 +1723,20 @@ impl<'compiler> ConstEval<'compiler> {
             }
             Operator::Rsh => {
                 let lit = shift_type_pattern_binop!(
-                ">>",
-                (a, b) => a.signed_shr(b as u32),
-                (IntLit, UIntLit),
-                (IntLit, UIntLit),
-                (IVec2, UVec2, IVec3, UVec3, IVec4, UVec4),
-                (
-                    IVec2 => (IVec2, UVec2),
-                    UVec2 => (IVec2, UVec2),
-                    IVec3 => (IVec3, UVec3),
-                    UVec3 => (IVec3, UVec3),
-                    IVec4 => (IVec4, UVec4),
-                    UVec4 => (IVec4, UVec4)
-                )
-            )?;
+                    ">>",
+                    (a, b) => a.signed_shr(b as u32),
+                    (IntLit, UIntLit),
+                    (IntLit, UIntLit),
+                    (IVec2, UVec2, IVec3, UVec3, IVec4, UVec4),
+                    (
+                        IVec2 => (IVec2, UVec2),
+                        UVec2 => (IVec2, UVec2),
+                        IVec3 => (IVec3, UVec3),
+                        UVec3 => (IVec3, UVec3),
+                        IVec4 => (IVec4, UVec4),
+                        UVec4 => (IVec4, UVec4)
+                    )
+                )?;
 
                 Ok(LitExpr {
                     ty: Some(lit.ty()),
@@ -1765,20 +1746,20 @@ impl<'compiler> ConstEval<'compiler> {
             }
             Operator::LogicalRsh => {
                 let lit = shift_type_pattern_binop!(
-                ">>>",
-                (a, b) => a.unsigned_shr(b as u32),
-                (IntLit, UIntLit),
-                (IntLit, UIntLit),
-                (IVec2, UVec2, IVec3, UVec3, IVec4, UVec4),
-                (
-                    IVec2 => (IVec2, UVec2),
-                    UVec2 => (IVec2, UVec2),
-                    IVec3 => (IVec3, UVec3),
-                    UVec3 => (IVec3, UVec3),
-                    IVec4 => (IVec4, UVec4),
-                    UVec4 => (IVec4, UVec4)
-                )
-            )?;
+                    ">>>",
+                    (a, b) => a.unsigned_shr(b as u32),
+                    (IntLit, UIntLit),
+                    (IntLit, UIntLit),
+                    (IVec2, UVec2, IVec3, UVec3, IVec4, UVec4),
+                    (
+                        IVec2 => (IVec2, UVec2),
+                        UVec2 => (IVec2, UVec2),
+                        IVec3 => (IVec3, UVec3),
+                        UVec3 => (IVec3, UVec3),
+                        IVec4 => (IVec4, UVec4),
+                        UVec4 => (IVec4, UVec4)
+                    )
+                )?;
 
                 Ok(LitExpr {
                     ty: Some(lit.ty()),
@@ -1798,7 +1779,7 @@ impl<'compiler> ConstEval<'compiler> {
                     if let Literal::TupleLit {
                         items: items2, ty: ty2
                     } = rhs.lit {
-                        let Type::Tuple(mut t2) = *ty2 else {
+                        let Type::Tuple(t2) = *ty2 else {
                             critical_error!();
                         };
 
@@ -1896,118 +1877,118 @@ impl<'compiler> ConstEval<'compiler> {
                     };
 
                     macro_rules! merge_primitive {
-                    (
-                        @getcast $val:expr, $ty:ty
-                    ) => {
-                        match $val {
-                            Literal::FloatLit(v) => v as $ty,
-                            Literal::IntLit(v) => v as $ty,
-                            Literal::BoolLit(v) => v as i32 as $ty,
-                            Literal::DoubleLit(v) => v as $ty,
-                            Literal::UIntLit(v) => v as $ty,
-                            _ => unreachable!(),
-                        }
-                    };
+                        (
+                            @getcast $val:expr, $ty:ty
+                        ) => {
+                            match $val {
+                                Literal::FloatLit(v) => v as $ty,
+                                Literal::IntLit(v) => v as $ty,
+                                Literal::BoolLit(v) => v as i32 as $ty,
+                                Literal::DoubleLit(v) => v as $ty,
+                                Literal::UIntLit(v) => v as $ty,
+                                _ => unreachable!(),
+                            }
+                        };
 
-                    (
-                        @getbool $val:expr
-                    ) => {
-                        match $val {
-                            Literal::FloatLit(v) => v != 0.0,
-                            Literal::IntLit(v) => v != 0,
-                            Literal::BoolLit(v) => v,
-                            Literal::DoubleLit(v) => v != 0.0,
-                            Literal::UIntLit(v) => v != 0,
-                            _ => unreachable!(),
-                        }
-                    };
+                        (
+                            @getbool $val:expr
+                        ) => {
+                            match $val {
+                                Literal::FloatLit(v) => v != 0.0,
+                                Literal::IntLit(v) => v != 0,
+                                Literal::BoolLit(v) => v,
+                                Literal::DoubleLit(v) => v != 0.0,
+                                Literal::UIntLit(v) => v != 0,
+                                _ => unreachable!(),
+                            }
+                        };
 
-                    (
-                        $(($ty:ident => $cast:ty, ($t2:ident, $t3:ident, $t4:ident))),*
-                    ) => {
-                        match resolved_ty {
-                            $(
-                                PrimitivePrimitiveType::$ty => {
-                                    match resolved_size {
-                                        2 => {
-                                            let a = merge_primitive!(@getcast lhs.lit, $cast);
-                                            let b = merge_primitive!(@getcast rhs.lit, $cast);
-                                            Literal::$t2([a, b])
+                        (
+                            $(($ty:ident => $cast:ty, ($t2:ident, $t3:ident, $t4:ident))),*
+                        ) => {
+                            match resolved_ty {
+                                $(
+                                    PrimitivePrimitiveType::$ty => {
+                                        match resolved_size {
+                                            2 => {
+                                                let a = merge_primitive!(@getcast lhs.lit, $cast);
+                                                let b = merge_primitive!(@getcast rhs.lit, $cast);
+                                                Literal::$t2([a, b])
+                                            }
+                                            3 if lhs_size == 1 => {
+                                                let a = merge_primitive!(@getcast lhs.lit, $cast);
+                                                let Literal::$t2(b) = rhs.lit else { unreachable!() };
+                                                Literal::$t3([a, b[0], b[1]])
+                                            }
+                                            3 if rhs_size == 1 => {
+                                                let Literal::$t2(a) = lhs.lit else { unreachable!() };
+                                                let b = merge_primitive!(@getcast rhs.lit, $cast);
+                                                Literal::$t3([a[0], a[1], b])
+                                            }
+                                            4 if lhs_size == 1 => {
+                                                let a = merge_primitive!(@getcast lhs.lit, $cast);
+                                                let Literal::$t3(b) = rhs.lit else { unreachable!() };
+                                                Literal::$t4([a, b[0], b[1], b[2]])
+                                            }
+                                            4 if rhs_size == 1 => {
+                                                let Literal::$t3(a) = lhs.lit else { unreachable!() };
+                                                let b = merge_primitive!(@getcast rhs.lit, $cast);
+                                                Literal::$t4([a[0], a[1], a[2], b])
+                                            }
+                                            4 => {
+                                                let Literal::$t2(a) = lhs.lit else { unreachable!() };
+                                                let Literal::$t2(b) = rhs.lit else { unreachable!() };
+                                                Literal::$t4([a[0], a[1], b[0], b[1]])
+                                            }
+                                            _ => unreachable!()
                                         }
-                                        3 if lhs_size == 1 => {
-                                            let a = merge_primitive!(@getcast lhs.lit, $cast);
-                                            let Literal::$t2(b) = rhs.lit else { unreachable!() };
-                                            Literal::$t3([a, b[0], b[1]])
-                                        }
-                                        3 if rhs_size == 1 => {
-                                            let Literal::$t2(a) = lhs.lit else { unreachable!() };
-                                            let b = merge_primitive!(@getcast rhs.lit, $cast);
-                                            Literal::$t3([a[0], a[1], b])
-                                        }
-                                        4 if lhs_size == 1 => {
-                                            let a = merge_primitive!(@getcast lhs.lit, $cast);
-                                            let Literal::$t3(b) = rhs.lit else { unreachable!() };
-                                            Literal::$t4([a, b[0], b[1], b[2]])
-                                        }
-                                        4 if rhs_size == 1 => {
-                                            let Literal::$t3(a) = lhs.lit else { unreachable!() };
-                                            let b = merge_primitive!(@getcast rhs.lit, $cast);
-                                            Literal::$t4([a[0], a[1], a[2], b])
-                                        }
-                                        4 => {
-                                            let Literal::$t2(a) = lhs.lit else { unreachable!() };
-                                            let Literal::$t2(b) = rhs.lit else { unreachable!() };
-                                            Literal::$t4([a[0], a[1], b[0], b[1]])
-                                        }
-                                        _ => unreachable!()
                                     }
-                                }
-                            )*
-                            PrimitivePrimitiveType::Bool => {
-                                    match resolved_size {
-                                        2 => {
-                                            let a = merge_primitive!(@getbool lhs.lit);
-                                            let b = merge_primitive!(@getbool rhs.lit);
-                                            Literal::BVec2([a, b])
+                                )*
+                                PrimitivePrimitiveType::Bool => {
+                                        match resolved_size {
+                                            2 => {
+                                                let a = merge_primitive!(@getbool lhs.lit);
+                                                let b = merge_primitive!(@getbool rhs.lit);
+                                                Literal::BVec2([a, b])
+                                            }
+                                            3 if lhs_size == 1 => {
+                                                let a = merge_primitive!(@getbool lhs.lit);
+                                                let Literal::BVec2(b) = rhs.lit else { unreachable!() };
+                                                Literal::BVec3([a, b[0], b[1]])
+                                            }
+                                            3 if rhs_size == 1 => {
+                                                let Literal::BVec2(a) = lhs.lit else { unreachable!() };
+                                                let b = merge_primitive!(@getbool rhs.lit);
+                                                Literal::BVec3([a[0], a[1], b])
+                                            }
+                                            4 if lhs_size == 1 => {
+                                                let a = merge_primitive!(@getbool lhs.lit);
+                                                let Literal::BVec3(b) = rhs.lit else { unreachable!() };
+                                                Literal::BVec4([a, b[0], b[1], b[2]])
+                                            }
+                                            4 if rhs_size == 1 => {
+                                                let Literal::BVec3(a) = lhs.lit else { unreachable!() };
+                                                let b = merge_primitive!(@getbool rhs.lit);
+                                                Literal::BVec4([a[0], a[1], a[2], b])
+                                            }
+                                            4 => {
+                                                let Literal::BVec2(a) = lhs.lit else { unreachable!() };
+                                                let Literal::BVec2(b) = rhs.lit else { unreachable!() };
+                                                Literal::BVec4([a[0], a[1], b[0], b[1]])
+                                            }
+                                            _ => unreachable!()
                                         }
-                                        3 if lhs_size == 1 => {
-                                            let a = merge_primitive!(@getbool lhs.lit);
-                                            let Literal::BVec2(b) = rhs.lit else { unreachable!() };
-                                            Literal::BVec3([a, b[0], b[1]])
-                                        }
-                                        3 if rhs_size == 1 => {
-                                            let Literal::BVec2(a) = lhs.lit else { unreachable!() };
-                                            let b = merge_primitive!(@getbool rhs.lit);
-                                            Literal::BVec3([a[0], a[1], b])
-                                        }
-                                        4 if lhs_size == 1 => {
-                                            let a = merge_primitive!(@getbool lhs.lit);
-                                            let Literal::BVec3(b) = rhs.lit else { unreachable!() };
-                                            Literal::BVec4([a, b[0], b[1], b[2]])
-                                        }
-                                        4 if rhs_size == 1 => {
-                                            let Literal::BVec3(a) = lhs.lit else { unreachable!() };
-                                            let b = merge_primitive!(@getbool rhs.lit);
-                                            Literal::BVec4([a[0], a[1], a[2], b])
-                                        }
-                                        4 => {
-                                            let Literal::BVec2(a) = lhs.lit else { unreachable!() };
-                                            let Literal::BVec2(b) = rhs.lit else { unreachable!() };
-                                            Literal::BVec4([a[0], a[1], b[0], b[1]])
-                                        }
-                                        _ => unreachable!()
                                     }
-                                }
-                        }
-                    };
-                }
+                            }
+                        };
+                    }
 
                     let lit = merge_primitive!(
-                    (F32 => f32, (Vec2, Vec3, Vec4)),
-                    (F64 => f64, (DVec2, DVec3, DVec4)),
-                    (Int => i32, (IVec2, IVec3, IVec4)),
-                    (UInt => u32, (UVec2, UVec3, UVec4))
-                );
+                        (F32 => f32, (Vec2, Vec3, Vec4)),
+                        (F64 => f64, (DVec2, DVec3, DVec4)),
+                        (Int => i32, (IVec2, IVec3, IVec4)),
+                        (UInt => u32, (UVec2, UVec3, UVec4))
+                    );
 
                     Ok(LitExpr {
                         ty: Some(lit.ty()),
@@ -2024,46 +2005,46 @@ impl<'compiler> ConstEval<'compiler> {
 
     fn apply_un_op(&mut self, lhs: LitExpr, op: Operator, ctx: TokCtx) -> parser::Result<LitExpr> {
         macro_rules! unary_op {
-        (
-            ($opname:literal, $op:literal),
-            ($($t1:ident),*),
-            ($($t2:ident),*),
-            ($($t3:ident),*),
-            $name:ident => $expr:expr
-        ) => {
-            match lhs.lit {
-                $(
-                Literal::$t1($name) => Ok(Literal::$t1($expr))
-                ),*,
-                $(
-                Literal::$t2(a) => Ok(Literal::$t2(a.map(|$name| $expr)))
-                ),*,
-                $(
-                Literal::$t3(a) => Ok(Literal::$t3(a.map(|b| b.map(|$name| $expr)))),
-                )*
-                l => {
-                    let (_, mut hist, data, _) = lhs.lit_tkn.get_parts();
-                    let future = lhs.lit_tkn.get_future_line();
-                    hist.pop();
-                    Err(ParseErr {
-                        ty: ParseErrType::IllegalUnaryType(l.ty(), $opname),
-                        ctx: lhs.lit_tkn.clone(),
-                        hint: Some(format!("Try removing the {} operator: `{hist}{data}{future}`", $op)),
-                    })
+            (
+                ($opname:literal, $op:literal),
+                ($($t1:ident),*),
+                ($($t2:ident),*),
+                ($($t3:ident),*),
+                $name:ident => $expr:expr
+            ) => {
+                match lhs.lit {
+                    $(
+                    Literal::$t1($name) => Ok(Literal::$t1($expr))
+                    ),*,
+                    $(
+                    Literal::$t2(a) => Ok(Literal::$t2(a.map(|$name| $expr)))
+                    ),*,
+                    $(
+                    Literal::$t3(a) => Ok(Literal::$t3(a.map(|b| b.map(|$name| $expr)))),
+                    )*
+                    l => {
+                        let (_, mut hist, data, _) = lhs.lit_tkn.get_parts();
+                        let future = lhs.lit_tkn.get_future_line();
+                        hist.pop();
+                        Err(ParseErr {
+                            ty: ParseErrType::IllegalUnaryType(l.ty(), $opname),
+                            ctx: lhs.lit_tkn.clone(),
+                            hint: Some(format!("Try removing the {} operator: `{hist}{data}{future}`", $op)),
+                        })
+                    }
                 }
-            }
-        };
-    }
+            };
+        }
 
         match op {
             Operator::Minus => {
                 let lit = unary_op!(
-                ("minus", "-"),
-                (IntLit, FloatLit, DoubleLit),
-                (Vec2, IVec2, DVec2, Vec3, IVec3, DVec3, Vec4, IVec4, DVec4),
-                (Mat2, Mat3, Mat4, Mat2x3, Mat2x4, Mat3x2, Mat3x4, Mat4x2, Mat4x3, DMat2, DMat3, DMat4, DMat2x3, DMat2x4, DMat3x2, DMat3x4, DMat4x2, DMat4x3),
-                i => -i
-            )?;
+                    ("minus", "-"),
+                    (IntLit, FloatLit, DoubleLit),
+                    (Vec2, IVec2, DVec2, Vec3, IVec3, DVec3, Vec4, IVec4, DVec4),
+                    (Mat2, Mat3, Mat4, Mat2x3, Mat2x4, Mat3x2, Mat3x4, Mat4x2, Mat4x3, DMat2, DMat3, DMat4, DMat2x3, DMat2x4, DMat3x2, DMat3x4, DMat4x2, DMat4x3),
+                    i => -i
+                )?;
 
                 Ok(LitExpr {
                     ty: Some(lit.ty()),
@@ -2092,8 +2073,99 @@ impl<'compiler> ConstEval<'compiler> {
             op => unreachable!("parser generated unary expr with illegal operator '{}'", op)
         }
     }
-
 }
+
+impl Literal {
+    // WARNING GASP ALARM: unchecked cuz checks yield errors which need more context
+    #[allow(trivial_casts, clippy::unnecessary_cast)]
+    pub fn cast_unchecked(self, target: PrimitiveType) -> Literal {
+
+        macro_rules! cast_d0 {
+            ($v:ident, $(($ty:ident, $ty2:ident => $target:ty)),*$(;$bty:ident)?) => {
+                match target {
+                    $(
+                        PrimitiveType::$ty => Literal::$ty2($v as $target),
+                    )*
+                    $(
+                        PrimitiveType::$bty => Literal::BoolLit($v != 0),
+                    )?
+                    _ => unreachable!()
+                }
+            };
+        }
+
+        macro_rules! cast_d1 {
+            ($v:ident, $(($ty:ident => $target:ty)),*$(;$bty:ident)?) => {
+                match target {
+                    $(
+                        PrimitiveType::$ty => Literal::$ty($v.map(|a| a as $target)),
+                    )*
+                    $(
+                        PrimitiveType::$bty => Literal::$bty($v.map(|a| a != 0)),
+                    )?
+                    _ => unreachable!()
+                }
+            };
+        }
+
+        macro_rules! cast_d2 {
+            ($v:ident, $ty1:ident, $ty2:ident) => {
+                match target {
+                    PrimitiveType::$ty1 => Literal::$ty1($v.map(|a| a.map(|b| b as f32))),
+                    PrimitiveType::$ty2 => Literal::$ty2($v.map(|a| a.map(|b| b as f64))),
+                    _ => unreachable!()
+                }
+            };
+        }
+
+        match self {
+            Literal::BoolLit(v) => cast_d0!(v, (Int, IntLit => i32), (UInt, UIntLit => u32), (Bool, BoolLit => bool)),
+            Literal::IntLit(v) => cast_d0!(v, (Int, IntLit => i32), (UInt, UIntLit => u32), (F32, FloatLit => f32), (F64, DoubleLit => f64); Bool),
+            Literal::UIntLit(v) => cast_d0!(v, (Int, IntLit => i32), (UInt, UIntLit => u32), (F32, FloatLit => f32), (F64, DoubleLit => f64); Bool),
+            Literal::FloatLit(v) => cast_d0!(v, (Int, IntLit => i32), (UInt, UIntLit => u32), (F32, FloatLit => f32), (F64, DoubleLit => f64)),
+            Literal::DoubleLit(v) => cast_d0!(v, (Int, IntLit => i32), (UInt, UIntLit => u32), (F32, FloatLit => f32), (F64, DoubleLit => f64)),
+
+            Literal::Vec2(v) => cast_d1!(v, (Vec2 => f32), (DVec2 => f64), (IVec2 => i32), (UVec2 => u32)),
+            Literal::Vec3(v) => cast_d1!(v, (Vec3 => f32), (DVec3 => f64), (IVec3 => i32), (UVec3 => u32)),
+            Literal::Vec4(v) => cast_d1!(v, (Vec4 => f32), (DVec4 => f64), (IVec4 => i32), (UVec4 => u32)),
+            Literal::DVec2(v) => cast_d1!(v, (Vec2 => f32), (DVec2 => f64), (IVec2 => i32), (UVec2 => u32)),
+            Literal::DVec3(v) => cast_d1!(v, (Vec3 => f32), (DVec3 => f64), (IVec3 => i32), (UVec3 => u32)),
+            Literal::DVec4(v) => cast_d1!(v, (Vec4 => f32), (DVec4 => f64), (IVec4 => i32), (UVec4 => u32)),
+
+            Literal::IVec2(v) => cast_d1!(v, (Vec2 => f32), (DVec2 => f64), (IVec2 => i32), (UVec2 => u32); BVec2),
+            Literal::IVec3(v) => cast_d1!(v, (Vec3 => f32), (DVec3 => f64), (IVec3 => i32), (UVec3 => u32); BVec3),
+            Literal::IVec4(v) => cast_d1!(v, (Vec4 => f32), (DVec4 => f64), (IVec4 => i32), (UVec4 => u32); BVec4),
+            Literal::UVec2(v) => cast_d1!(v, (Vec2 => f32), (DVec2 => f64), (IVec2 => i32), (UVec2 => u32); BVec2),
+            Literal::UVec3(v) => cast_d1!(v, (Vec3 => f32), (DVec3 => f64), (IVec3 => i32), (UVec3 => u32); BVec3),
+            Literal::UVec4(v) => cast_d1!(v, (Vec4 => f32), (DVec4 => f64), (IVec4 => i32), (UVec4 => u32); BVec4),
+            Literal::BVec2(v) => cast_d1!(v, (IVec2 => i32), (UVec2 => u32), (BVec2 => bool)),
+            Literal::BVec3(v) => cast_d1!(v, (IVec3 => i32), (UVec3 => u32), (BVec3 => bool)),
+            Literal::BVec4(v) => cast_d1!(v, (IVec4 => i32), (UVec4 => u32), (BVec4 => bool)),
+
+            Literal::Mat2(v) => cast_d2!(v, Mat2, DMat2),
+            Literal::Mat3(v) => cast_d2!(v, Mat3, DMat3),
+            Literal::Mat4(v) => cast_d2!(v, Mat4, DMat4),
+            Literal::Mat2x3(v) => cast_d2!(v, Mat2x3, DMat2x3),
+            Literal::Mat2x4(v) => cast_d2!(v, Mat2x4, DMat2x4),
+            Literal::Mat3x2(v) => cast_d2!(v, Mat3x2, DMat3x2),
+            Literal::Mat3x4(v) => cast_d2!(v, Mat3x4, DMat3x4),
+            Literal::Mat4x2(v) => cast_d2!(v, Mat4x2, DMat4x2),
+            Literal::Mat4x3(v) => cast_d2!(v, Mat4x3, DMat4x3),
+            Literal::DMat2(v) => cast_d2!(v, Mat2, DMat2),
+            Literal::DMat3(v) => cast_d2!(v, Mat3, DMat3),
+            Literal::DMat4(v) => cast_d2!(v, Mat4, DMat4),
+            Literal::DMat2x3(v) => cast_d2!(v, Mat2x3, DMat2x3),
+            Literal::DMat2x4(v) => cast_d2!(v, Mat2x4, DMat2x4),
+            Literal::DMat3x2(v) => cast_d2!(v, Mat3x2, DMat3x2),
+            Literal::DMat3x4(v) => cast_d2!(v, Mat3x4, DMat3x4),
+            Literal::DMat4x2(v) => cast_d2!(v, Mat4x2, DMat4x2),
+            Literal::DMat4x3(v) => cast_d2!(v, Mat4x3, DMat4x3),
+
+            _ => unreachable!()
+        }
+    }
+}
+
 // temporarily out of service (genuinely not sure what this was intended for :wilted_rose:)
 fn extract_const(value: Expr, token: TokCtx) -> parser::Result<LitExpr> {
     if let Expr::Literal(lit) = value {

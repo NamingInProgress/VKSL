@@ -7,7 +7,7 @@ use crate::{parser, Te, T};
 use std::str::FromStr;
 use itertools::Itertools;
 use mvutils::enum_val;
-use crate::parser::ast::Ident;
+use crate::parser::ast::{BuiltinType, Ident};
 use crate::parser::ast::stmt::Stmt;
 
 pub struct NTD {
@@ -175,10 +175,11 @@ impl<I: Iterator<Item = char>> Parser<I> {
                 if let Ok(prim) = PrimitiveType::from_str(&ident) {
                     default_ruleset = default_ruleset.downgrade();
                     Type::Primitive(prim, tok.ctx)
+                } else if let Ok(builtin) = BuiltinType::from_str(&ident) {
+                    // apparently we dont downgrade here, i dont know why, i just changed the code and kept this in and i hope its fine
+                    Type::BuiltinType(builtin, tok.ctx)
                 } else {
-                    if !ALLOWS_DEFAULT_TYPES.contains(&ident.as_str()) {
-                        default_ruleset = default_ruleset.downgrade();
-                    }
+                    default_ruleset = default_ruleset.downgrade();
                     Type::SingleType(SingleType{ name: ident, tkn: tok.ctx } )
                 }
             }

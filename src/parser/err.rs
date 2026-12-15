@@ -76,6 +76,7 @@ pub enum ParseErrType {
     MissingFields(String, Vec<String>),
     DuplicateField(String, String),
     CannotCastToType(Type),
+    CannotCastFromType(Type),
     NotATuple,
     TupleIndexOutOfBounds(u32, u32),
     NotAnArray,
@@ -96,7 +97,6 @@ pub enum ParseErrType {
     MergeOutOfBounds,
     InvalidImplicitCast(Type, Type),
     InvalidUnaryOperatorType(Type),
-    CompilerVersionAlpha,
     IfBranchReturnMismatch,
     IllegalConditionType(Type),
     ReturnNotAllowed,
@@ -108,6 +108,10 @@ pub enum ParseErrType {
     MissingReturn,
     MismatchedTypes(String, Type, Type),
     LoopControlNotAllowed(&'static str),
+    NotThisable,
+    InvalidCast(PrimitiveType, PrimitiveType),
+    AmbiguousType(String),
+    CompilerVersionAlpha,
 }
 
 impl ParseErrType {
@@ -348,6 +352,18 @@ impl ParseErrType {
             ParseErrType::MismatchedTypes(n, expected, ty) => {
                 format!("variable `{n}` is of type `{expected}`, but provided value is of type `{ty}`")
             }
+            ParseErrType::CannotCastFromType(from) => {
+                format!("type `{from}` cannot be cast using `as`")
+            }
+            ParseErrType::NotThisable => {
+                "`this` may not be used in this context".to_string()
+            }
+            ParseErrType::InvalidCast(from, ty) => {
+                format!("type `{from}` cannot be cast to `{ty}`")
+            }
+            ParseErrType::AmbiguousType(t) => {
+                format!("cannot infer type of variable `{t}`")
+            }
             ParseErrType::CompilerVersionAlpha => {
                 "sad as it may be, the compiler is still in alpha and we do not support everything we should yet".to_string()
             }
@@ -431,6 +447,10 @@ impl ParseErrType {
             ParseErrType::MissingReturn => "function without proper return".to_string(),
             ParseErrType::LoopControlNotAllowed(s) => format!("illegal `{s}` statement"),
             ParseErrType::MismatchedTypes(_, _, _) => "mismatched types".to_string(),
+            ParseErrType::CannotCastFromType(_) => "illegal expression for casting".to_string(),
+            ParseErrType::NotThisable => "illegal this".to_string(),
+            ParseErrType::InvalidCast(_, _) => "invalid cast".to_string(),
+            ParseErrType::AmbiguousType(_) => "ambiguously typed variable".to_string(),
             ParseErrType::CompilerVersionAlpha => "be excited for the update!".to_string(),
         }
     }

@@ -4,6 +4,7 @@ use crate::compiler::VkslCompiler;
 use crate::parser::err::ParseErr;
 use crate::scope::ast::expr::Expr;
 use crate::scope::ast::stmt::Stmt;
+use crate::scope::ast::ty::Type;
 use crate::token::TokCtx;
 
 pub mod parser;
@@ -17,9 +18,10 @@ fn main() {
     println!("TokCtx: {} bytes", size_of::<TokCtx>());
     println!("Expr:   {} bytes", size_of::<Expr>());
     println!("Stmt:   {} bytes", size_of::<Stmt>());
+    println!("Type:   {} bytes", size_of::<Type>());
     println!("Error:  {} bytes", size_of::<ParseErr>());
 
-    let args = "simple.vksl -Isrc -Ishaders -O3 -o out.spv";
+    let args = "stuff.vksl -Isrc -Ishaders -O3 -fforce-const-eval -o out.spv";
     let options = VkslCompilerOptions::parse(args.split_whitespace().map(ToString::to_string)).unwrapd();
     let compiler = VkslCompiler::new(options);
 

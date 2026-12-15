@@ -1,18 +1,17 @@
 use crate::parser::ast::Ident;
 use crate::parser::ast::expr::Expr;
 use crate::parser::ast::stmt::StructStmt;
-use crate::scope::{SymbolId, SymbolName};
+use crate::scope::SymbolName;
 use crate::token::TokCtx;
 use itertools::Itertools;
 use mvutils_proc_macro::TryFromString;
 use std::fmt;
 use std::fmt::{Display, Formatter};
-use crate::parser::err::ParseErrType;
-use crate::scope::ast::Literal;
 
 #[derive(Clone, Debug)]
 pub enum Type {
     Primitive(PrimitiveType, TokCtx),
+    BuiltinType(BuiltinType, TokCtx),
     SingleType(SingleType),
     PathType(PathType),
     ArrayOf(ArrayType),
@@ -24,6 +23,7 @@ impl Display for Type {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let data = match self {
             Type::Primitive(ty, _) => ty.to_string(),
+            Type::BuiltinType(ty, _) => ty.to_string(),
             Type::SingleType(ty) => ty.name.clone(),
             Type::PathType(ty) => ty.to_string(),
             Type::ArrayOf(ty) => ty.to_string(),
@@ -217,6 +217,266 @@ pub enum PrimitiveType {
     DMat4x3,
 }
 
+impl PrimitiveType {
+    pub fn is_castable(&self, to: PrimitiveType) -> bool {
+        macro_rules! is_to {
+            ($($ty:ident),*) => {
+                matches!(to, $(PrimitiveType::$ty)|*)
+            };
+        }
+        match self {
+            PrimitiveType::F64 |
+            PrimitiveType::F32 => is_to!(F32, F64, Int, UInt),
+            PrimitiveType::Int |
+            PrimitiveType::UInt => is_to!(F32, F64, Int, UInt, Bool),
+            PrimitiveType::Bool => is_to!(Int, UInt, Bool),
+
+            PrimitiveType::DVec2 |
+            PrimitiveType::Vec2 => is_to!(Vec2, DVec2, IVec2, UVec2),
+            PrimitiveType::DVec3 |
+            PrimitiveType::Vec3 => is_to!(Vec3, DVec3, IVec3, UVec3),
+            PrimitiveType::DVec4 |
+            PrimitiveType::Vec4 => is_to!(Vec4, DVec4, IVec4, UVec4),
+
+            PrimitiveType::IVec2 |
+            PrimitiveType::UVec2 => is_to!(Vec2, DVec2, IVec2, UVec2, BVec2),
+            PrimitiveType::IVec3 |
+            PrimitiveType::UVec3 => is_to!(Vec3, DVec3, IVec3, UVec3, BVec3),
+            PrimitiveType::IVec4 |
+            PrimitiveType::UVec4 => is_to!(Vec4, DVec4, IVec4, UVec4, BVec4),
+
+            PrimitiveType::BVec2 => is_to!(BVec2, IVec2, UVec2),
+            PrimitiveType::BVec3 => is_to!(BVec3, IVec3, UVec3),
+            PrimitiveType::BVec4 => is_to!(BVec4, IVec4, UVec4),
+
+            PrimitiveType::DMat2 |
+            PrimitiveType::Mat2 => is_to!(Mat2, DMat2),
+            PrimitiveType::DMat3 |
+            PrimitiveType::Mat3 => is_to!(Mat3, DMat3),
+            PrimitiveType::DMat4 |
+            PrimitiveType::Mat4 => is_to!(Mat4, DMat4),
+
+            PrimitiveType::DMat2x3 |
+            PrimitiveType::Mat2x3 => is_to!(Mat2x3, DMat2x3),
+            PrimitiveType::DMat2x4 |
+            PrimitiveType::Mat2x4 => is_to!(Mat2x4, DMat2x4),
+            PrimitiveType::DMat3x2 |
+            PrimitiveType::Mat3x2 => is_to!(Mat3x2, DMat3x2),
+            PrimitiveType::DMat3x4 |
+            PrimitiveType::Mat3x4 => is_to!(Mat3x4, DMat3x4),
+            PrimitiveType::DMat4x2 |
+            PrimitiveType::Mat4x2 => is_to!(Mat4x2, DMat4x2),
+            PrimitiveType::DMat4x3 |
+            PrimitiveType::Mat4x3 => is_to!(Mat4x3, DMat4x3),
+        }
+    }
+
+    pub fn in_between_cast_type(&self, to: PrimitiveType) -> Option<PrimitiveType> {
+        macro_rules! if_return {
+            ($($target:ident),*; $ret:ident) => {
+                if matches!(to, $(PrimitiveType::$target)|*) { Some(PrimitiveType::$ret) } else { None }
+            };
+        }
+        match self {
+            PrimitiveType::F32 |
+            PrimitiveType::F64 => if_return!(Bool; Int),
+
+            PrimitiveType::Bool => if_return!(F32, F64; Bool),
+
+            PrimitiveType::Vec2 |
+            PrimitiveType::DVec2 => if_return!(BVec2; IVec2),
+            PrimitiveType::Vec3 |
+            PrimitiveType::DVec3 => if_return!(BVec3; IVec3),
+            PrimitiveType::Vec4 |
+            PrimitiveType::DVec4 => if_return!(BVec4; IVec4),
+
+            PrimitiveType::BVec2 => if_return!(Vec2, DVec2; IVec2),
+            PrimitiveType::BVec3 => if_return!(Vec3, DVec3; IVec3),
+            PrimitiveType::BVec4 => if_return!(Vec4, DVec4; IVec4),
+
+            _ => None,
+        }
+    }
+
+    pub fn is_swizzleable(&self) -> bool {
+        matches!(self,
+            PrimitiveType::Vec2 | PrimitiveType::Vec3 | PrimitiveType::Vec4 |
+            PrimitiveType::IVec2 | PrimitiveType::IVec3 | PrimitiveType::IVec4 |
+            PrimitiveType::BVec2 | PrimitiveType::BVec3 | PrimitiveType::BVec4 |
+            PrimitiveType::DVec2 | PrimitiveType::DVec3 | PrimitiveType::DVec4 |
+            PrimitiveType::UVec2 | PrimitiveType::UVec3 | PrimitiveType::UVec4 |
+            PrimitiveType::Mat2 | PrimitiveType::Mat3 | PrimitiveType::Mat4 |
+            PrimitiveType::Mat2x3 | PrimitiveType::Mat2x4 | PrimitiveType::Mat3x2 |
+            PrimitiveType::Mat3x4 | PrimitiveType::Mat4x2 | PrimitiveType::Mat4x3 |
+            PrimitiveType::DMat2 | PrimitiveType::DMat3 | PrimitiveType::DMat4 |
+            PrimitiveType::DMat2x3 | PrimitiveType::DMat2x4 | PrimitiveType::DMat3x2 |
+            PrimitiveType::DMat3x4 | PrimitiveType::DMat4x2 | PrimitiveType::DMat4x3
+        )
+    }
+
+    pub fn max_swizzle_size(&self) -> usize {
+        match self {
+            PrimitiveType::Vec2 |
+            PrimitiveType::IVec2 |
+            PrimitiveType::BVec2 |
+            PrimitiveType::DVec2 |
+            PrimitiveType::UVec2 |
+            PrimitiveType::Mat2 |
+            PrimitiveType::Mat3x2 |
+            PrimitiveType::Mat4x2 |
+            PrimitiveType::DMat2 |
+            PrimitiveType::DMat3x2 |
+            PrimitiveType::DMat4x2 => 2,
+
+            PrimitiveType::Vec3 |
+            PrimitiveType::IVec3 |
+            PrimitiveType::BVec3 |
+            PrimitiveType::DVec3 |
+            PrimitiveType::UVec3 |
+            PrimitiveType::Mat3 |
+            PrimitiveType::Mat2x3 |
+            PrimitiveType::Mat4x3 |
+            PrimitiveType::DMat3 |
+            PrimitiveType::DMat2x3 |
+            PrimitiveType::DMat4x3 => 3,
+
+            PrimitiveType::Vec4 |
+            PrimitiveType::IVec4 |
+            PrimitiveType::BVec4 |
+            PrimitiveType::DVec4 |
+            PrimitiveType::UVec4 |
+            PrimitiveType::Mat4 |
+            PrimitiveType::Mat2x4 |
+            PrimitiveType::Mat3x4 |
+            PrimitiveType::DMat4 |
+            PrimitiveType::DMat2x4 |
+            PrimitiveType::DMat3x4 => 4,
+
+            _ => unreachable!()
+        }
+    }
+
+    pub fn single_vec_size(&self) -> Option<usize> {
+        match self {
+            PrimitiveType::F32 |
+            PrimitiveType::Int |
+            PrimitiveType::Bool |
+            PrimitiveType::F64 |
+            PrimitiveType::UInt => Some(1),
+
+            PrimitiveType::Vec2 |
+            PrimitiveType::IVec2 |
+            PrimitiveType::BVec2 |
+            PrimitiveType::DVec2 |
+            PrimitiveType::UVec2 => Some(2),
+
+            PrimitiveType::Vec3 |
+            PrimitiveType::IVec3 |
+            PrimitiveType::BVec3 |
+            PrimitiveType::DVec3 |
+            PrimitiveType::UVec3 => Some(3),
+
+            PrimitiveType::Vec4 |
+            PrimitiveType::IVec4 |
+            PrimitiveType::BVec4 |
+            PrimitiveType::DVec4 |
+            PrimitiveType::UVec4 => Some(4),
+
+            _ => None
+        }
+    }
+
+    pub fn primitive_ty(&self) -> PrimitivePrimitiveType {
+        match self {
+            PrimitiveType::Bool | PrimitiveType::BVec2 | PrimitiveType::BVec3 | PrimitiveType::BVec4 => PrimitivePrimitiveType::Bool,
+            PrimitiveType::Int | PrimitiveType::IVec2 | PrimitiveType::IVec3 | PrimitiveType::IVec4 => PrimitivePrimitiveType::Int,
+            PrimitiveType::UInt | PrimitiveType::UVec2 | PrimitiveType::UVec3 | PrimitiveType::UVec4 => PrimitivePrimitiveType::UInt,
+            PrimitiveType::F32 | PrimitiveType::Vec2 | PrimitiveType::Vec3 | PrimitiveType::Vec4 |
+            PrimitiveType::Mat2 | PrimitiveType::Mat3 | PrimitiveType::Mat4 | PrimitiveType::Mat2x3 |
+            PrimitiveType::Mat2x4 | PrimitiveType::Mat3x2 | PrimitiveType::Mat3x4 | PrimitiveType::Mat4x2 |
+            PrimitiveType::Mat4x3 => PrimitivePrimitiveType::F32,
+            PrimitiveType::F64 | PrimitiveType::DVec2 | PrimitiveType::DVec3 | PrimitiveType::DVec4 |
+            PrimitiveType::DMat2 | PrimitiveType::DMat3 | PrimitiveType::DMat4 | PrimitiveType::DMat2x3 |
+            PrimitiveType::DMat2x4 | PrimitiveType::DMat3x2 | PrimitiveType::DMat3x4 | PrimitiveType::DMat4x2 |
+            PrimitiveType::DMat4x3 => PrimitivePrimitiveType::F64,
+        }
+    }
+
+    pub fn is_matrix(&self) -> bool {
+        match self {
+            PrimitiveType::Mat2 | PrimitiveType::DMat2 | PrimitiveType::Mat3 | PrimitiveType::DMat3 | PrimitiveType::Mat4 | PrimitiveType::DMat4 |
+            PrimitiveType::Mat2x3 | PrimitiveType::DMat2x3 | PrimitiveType::Mat2x4 | PrimitiveType::DMat2x4 |
+            PrimitiveType::Mat3x2 | PrimitiveType::DMat3x2 | PrimitiveType::Mat3x4 | PrimitiveType::DMat3x4 |
+            PrimitiveType::Mat4x2 | PrimitiveType::DMat4x2 | PrimitiveType::Mat4x3 | PrimitiveType::DMat4x3 => true,
+            _ => false,
+        }
+    }
+
+    pub fn swizzle(&self, parts: Vec<usize>) -> Result<PrimitiveType, usize> {
+        macro_rules! swizzle {
+            ($n:expr, $v1:ident, $v2:ident, $v3:ident, $v4:ident) => {{
+                for (i, &part) in parts.iter().enumerate() {
+                    if part as usize >= $n {
+                        return Err(i);
+                    }
+                }
+
+                Ok(match parts.len() {
+                    1 => PrimitiveType::$v1,
+                    2 => PrimitiveType::$v2,
+                    3 => PrimitiveType::$v3,
+                    4 => PrimitiveType::$v4,
+                    _ => unreachable!(),
+                })
+            }};
+        }
+
+        match self {
+            PrimitiveType::Vec2  => swizzle!(2, F32, Vec2, Vec3, Vec4),
+            PrimitiveType::Vec3  => swizzle!(3, F32, Vec2, Vec3, Vec4),
+            PrimitiveType::Vec4  => swizzle!(4, F32, Vec2, Vec3, Vec4),
+
+            PrimitiveType::IVec2 => swizzle!(2, Int, IVec2, IVec3, IVec4),
+            PrimitiveType::IVec3 => swizzle!(3, Int, IVec2, IVec3, IVec4),
+            PrimitiveType::IVec4 => swizzle!(4, Int, IVec2, IVec3, IVec4),
+
+            PrimitiveType::BVec2 => swizzle!(2, Bool, BVec2, BVec3, BVec4),
+            PrimitiveType::BVec3 => swizzle!(3, Bool, BVec2, BVec3, BVec4),
+            PrimitiveType::BVec4 => swizzle!(4, Bool, BVec2, BVec3, BVec4),
+
+            PrimitiveType::DVec2 => swizzle!(2, F64, DVec2, DVec3, DVec4),
+            PrimitiveType::DVec3 => swizzle!(3, F64, DVec2, DVec3, DVec4),
+            PrimitiveType::DVec4 => swizzle!(4, F64, DVec2, DVec3, DVec4),
+
+            PrimitiveType::UVec2 => swizzle!(2, UInt, UVec2, UVec3, UVec4),
+            PrimitiveType::UVec3 => swizzle!(3, UInt, UVec2, UVec3, UVec4),
+            PrimitiveType::UVec4 => swizzle!(4, UInt, UVec2, UVec3, UVec4),
+
+            PrimitiveType::Mat2 => swizzle!(2, Vec2, Mat2, Mat2x3, Mat2x4),
+            PrimitiveType::Mat3 => swizzle!(3, Vec3, Mat3x2, Mat3, Mat3x4),
+            PrimitiveType::Mat4 => swizzle!(4, Vec4, Mat4x2, Mat4x3, Mat4),
+            PrimitiveType::Mat2x3 => swizzle!(3, Vec2, Mat2, Mat2x3, Mat2x4),
+            PrimitiveType::Mat2x4 => swizzle!(4, Vec2, Mat2, Mat2x3, Mat2x4),
+            PrimitiveType::Mat3x2 => swizzle!(2, Vec3, Mat3x2, Mat3, Mat3x4),
+            PrimitiveType::Mat3x4 => swizzle!(4, Vec3, Mat3x2, Mat3, Mat3x4),
+            PrimitiveType::Mat4x2 => swizzle!(2, Vec4, Mat4x2, Mat4x3, Mat4),
+            PrimitiveType::Mat4x3 => swizzle!(3, Vec4, Mat4x2, Mat4x3, Mat4),
+
+            PrimitiveType::DMat2 => swizzle!(2, DVec2, DMat2, DMat2x3, DMat2x4),
+            PrimitiveType::DMat3 => swizzle!(3, DVec3, DMat3x2, DMat3, DMat3x4),
+            PrimitiveType::DMat4 => swizzle!(4, DVec4, DMat4x2, DMat4x3, DMat4),
+            PrimitiveType::DMat2x3 => swizzle!(3, DVec2, DMat2, DMat2x3, DMat2x4),
+            PrimitiveType::DMat2x4 => swizzle!(4, DVec2, DMat2, DMat2x3, DMat2x4),
+            PrimitiveType::DMat3x2 => swizzle!(2, DVec3, DMat3x2, DMat3, DMat3x4),
+            PrimitiveType::DMat3x4 => swizzle!(4, DVec3, DMat3x2, DMat3, DMat3x4),
+            PrimitiveType::DMat4x2 => swizzle!(2, DVec4, DMat4x2, DMat4x3, DMat4),
+            PrimitiveType::DMat4x3 => swizzle!(3, DVec4, DMat4x2, DMat4x3, DMat4),
+
+            _ => unreachable!()
+        }
+    }
+}
+
 impl Display for PrimitiveType {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let data = match self {
@@ -272,5 +532,337 @@ impl From<PrimitivePrimitiveType> for PrimitiveType {
             PrimitivePrimitiveType::UInt => PrimitiveType::UInt,
             PrimitivePrimitiveType::Bool => PrimitiveType::Bool,
         }
+    }
+}
+
+// non numbers or whatever that can like have shit done to it
+#[derive(Copy, Clone, Debug, Eq, PartialEq, TryFromString)]
+#[allow(non_snake_case)]
+pub enum BuiltinType {
+    #[custom("image1D")]
+    Image1D,
+    #[custom("image2D")]
+    Image2D,
+    #[custom("image3D")]
+    Image3D,
+    #[custom("imageCube")]
+    ImageCube,
+    #[custom("sampler1D")]
+    Sampler1D,
+    #[custom("sampler2D")]
+    Sampler2D,
+    #[custom("sampler3D")]
+    Sampler3D,
+    #[custom("samplerCube")]
+    SamplerCube,
+    #[custom("isampler1D")]
+    ISampler1D,
+    #[custom("isampler2D")]
+    ISampler2D,
+    #[custom("isampler3D")]
+    ISampler3D,
+    #[custom("isamplerCube")]
+    ISamplerCube,
+    #[custom("image1DArray")]
+    Image1DArray,
+    #[custom("image2DArray")]
+    Image2DArray,
+    #[custom("imageCubeArray")]
+    ImageCubeArray,
+    #[custom("image2DMS")]
+    Image2DMS,
+    #[custom("image2DMSArray")]
+    Image2DMSArray,
+    #[custom("imageBuffer")]
+    ImageBuffer,
+    #[custom("iimage1D")]
+    IImage1D,
+    #[custom("iimage2D")]
+    IImage2D,
+    #[custom("iimage3D")]
+    IImage3D,
+    #[custom("iimageCube")]
+    IImageCube,
+    #[custom("iimage1DArray")]
+    IImage1DArray,
+    #[custom("iimage2DArray")]
+    IImage2DArray,
+    #[custom("iimageCubeArray")]
+    IImageCubeArray,
+    #[custom("iimage2DMS")]
+    IImage2DMS,
+    #[custom("iimage2DMSArray")]
+    IImage2DMSArray,
+    #[custom("iimageBuffer")]
+    IImageBuffer,
+    #[custom("uimage1D")]
+    UImage1D,
+    #[custom("uimage2D")]
+    UImage2D,
+    #[custom("uimage3D")]
+    UImage3D,
+    #[custom("uimageCube")]
+    UImageCube,
+    #[custom("uimage1DArray")]
+    UImage1DArray,
+    #[custom("uimage2DArray")]
+    UImage2DArray,
+    #[custom("uimageCubeArray")]
+    UImageCubeArray,
+    #[custom("uimage2DMS")]
+    UImage2DMS,
+    #[custom("uimage2DMSArray")]
+    UImage2DMSArray,
+    #[custom("uimageBuffer")]
+    UImageBuffer,
+    #[custom("sampler1DArray")]
+    Sampler1DArray,
+    #[custom("sampler2DArray")]
+    Sampler2DArray,
+    #[custom("samplerCubeArray")]
+    SamplerCubeArray,
+    #[custom("sampler2DMS")]
+    Sampler2DMS,
+    #[custom("sampler2DMSArray")]
+    Sampler2DMSArray,
+    #[custom("samplerBuffer")]
+    SamplerBuffer,
+    #[custom("isampler1DArray")]
+    ISampler1DArray,
+    #[custom("isampler2DArray")]
+    ISampler2DArray,
+    #[custom("isamplerCubeArray")]
+    ISamplerCubeArray,
+    #[custom("isampler2DMS")]
+    ISampler2DMS,
+    #[custom("isampler2DMSArray")]
+    ISampler2DMSArray,
+    #[custom("isamplerBuffer")]
+    ISamplerBuffer,
+    #[custom("usampler1D")]
+    USampler1D,
+    #[custom("usampler2D")]
+    USampler2D,
+    #[custom("usampler3D")]
+    USampler3D,
+    #[custom("usamplerCube")]
+    USamplerCube,
+    #[custom("usampler1DArray")]
+    USampler1DArray,
+    #[custom("usampler2DArray")]
+    USampler2DArray,
+    #[custom("usamplerCubeArray")]
+    USamplerCubeArray,
+    #[custom("usampler2DMS")]
+    USampler2DMS,
+    #[custom("usampler2DMSArray")]
+    USampler2DMSArray,
+    #[custom("usamplerBuffer")]
+    USamplerBuffer,
+    #[custom("sampler1DShadow")]
+    Sampler1DShadow,
+    #[custom("sampler2DShadow")]
+    Sampler2DShadow,
+    #[custom("samplerCubeShadow")]
+    SamplerCubeShadow,
+    #[custom("sampler1DArrayShadow")]
+    Sampler1DArrayShadow,
+    #[custom("sampler2DArrayShadow")]
+    Sampler2DArrayShadow,
+    #[custom("samplerCubeArrayShadow")]
+    SamplerCubeArrayShadow,
+    #[custom("texture1D")]
+    Texture1D,
+    #[custom("texture2D")]
+    Texture2D,
+    #[custom("texture3D")]
+    Texture3D,
+    #[custom("textureCube")]
+    TextureCube,
+    #[custom("texture1DArray")]
+    Texture1DArray,
+    #[custom("texture2DArray")]
+    Texture2DArray,
+    #[custom("textureCubeArray")]
+    TextureCubeArray,
+    #[custom("texture2DMS")]
+    Texture2DMS,
+    #[custom("texture2DMSArray")]
+    Texture2DMSArray,
+    #[custom("textureBuffer")]
+    TextureBuffer,
+    #[custom("itexture1D")]
+    ITexture1D,
+    #[custom("itexture2D")]
+    ITexture2D,
+    #[custom("itexture3D")]
+    ITexture3D,
+    #[custom("itextureCube")]
+    ITextureCube,
+    #[custom("itexture1DArray")]
+    ITexture1DArray,
+    #[custom("itexture2DArray")]
+    ITexture2DArray,
+    #[custom("itextureCubeArray")]
+    ITextureCubeArray,
+    #[custom("itexture2DMS")]
+    ITexture2DMS,
+    #[custom("itexture2DMSArray")]
+    ITexture2DMSArray,
+    #[custom("itextureBuffer")]
+    ITextureBuffer,
+    #[custom("utexture1D")]
+    UTexture1D,
+    #[custom("utexture2D")]
+    UTexture2D,
+    #[custom("utexture3D")]
+    UTexture3D,
+    #[custom("utextureCube")]
+    UTextureCube,
+    #[custom("utexture1DArray")]
+    UTexture1DArray,
+    #[custom("utexture2DArray")]
+    UTexture2DArray,
+    #[custom("utextureCubeArray")]
+    UTextureCubeArray,
+    #[custom("utexture2DMS")]
+    UTexture2DMS,
+    #[custom("utexture2DMSArray")]
+    UTexture2DMSArray,
+    #[custom("utextureBuffer")]
+    UTextureBuffer,
+    #[custom("sampler")]
+    Sampler,
+    #[custom("samplerShadow")]
+    SamplerShadow,
+    #[custom("subpassInput")]
+    SubpassInput,
+    #[custom("subpassInputMS")]
+    SubpassInputMS,
+    #[custom("isubpassInput")]
+    ISubpassInput,
+    #[custom("isubpassInputMS")]
+    ISubpassInputMS,
+    #[custom("usubpassInput")]
+    USubpassInput,
+    #[custom("usubpassInputMS")]
+    USubpassInputMS,
+    #[custom("accelerationStructure")]
+    AccelerationStructure,
+    #[custom("rayQuery")]
+    RayQuery,
+}
+
+impl Display for BuiltinType {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        let data = match self {
+            BuiltinType::Image1D => "image1D",
+            BuiltinType::Image2D => "image2D",
+            BuiltinType::Image3D => "image3D",
+            BuiltinType::ImageCube => "imageCube",
+            BuiltinType::Sampler1D => "sampler1D",
+            BuiltinType::Sampler2D => "sampler2D",
+            BuiltinType::Sampler3D => "sampler3D",
+            BuiltinType::SamplerCube => "samplerCube",
+            BuiltinType::ISampler1D => "isampler1D",
+            BuiltinType::ISampler2D => "isampler2D",
+            BuiltinType::ISampler3D => "isampler3D",
+            BuiltinType::ISamplerCube => "isamplerCube",
+            BuiltinType::Image1DArray => "image1DArray",
+            BuiltinType::Image2DArray => "image2DArray",
+            BuiltinType::ImageCubeArray => "imageCubeArray",
+            BuiltinType::Image2DMS => "image2DMS",
+            BuiltinType::Image2DMSArray => "image2DMSArray",
+            BuiltinType::ImageBuffer => "imageBuffer",
+            BuiltinType::IImage1D => "iimage1D",
+            BuiltinType::IImage2D => "iimage2D",
+            BuiltinType::IImage3D => "iimage3D",
+            BuiltinType::IImageCube => "iimageCube",
+            BuiltinType::IImage1DArray => "iimage1DArray",
+            BuiltinType::IImage2DArray => "iimage2DArray",
+            BuiltinType::IImageCubeArray => "iimageCubeArray",
+            BuiltinType::IImage2DMS => "iimage2DMS",
+            BuiltinType::IImage2DMSArray => "iimage2DMSArray",
+            BuiltinType::IImageBuffer => "iimageBuffer",
+            BuiltinType::UImage1D => "uimage1D",
+            BuiltinType::UImage2D => "uimage2D",
+            BuiltinType::UImage3D => "uimage3D",
+            BuiltinType::UImageCube => "uimageCube",
+            BuiltinType::UImage1DArray => "uimage1DArray",
+            BuiltinType::UImage2DArray => "uimage2DArray",
+            BuiltinType::UImageCubeArray => "uimageCubeArray",
+            BuiltinType::UImage2DMS => "uimage2DMS",
+            BuiltinType::UImage2DMSArray => "uimage2DMSArray",
+            BuiltinType::UImageBuffer => "uimageBuffer",
+            BuiltinType::Sampler1DArray => "sampler1DArray",
+            BuiltinType::Sampler2DArray => "sampler2DArray",
+            BuiltinType::SamplerCubeArray => "samplerCubeArray",
+            BuiltinType::Sampler2DMS => "sampler2DMS",
+            BuiltinType::Sampler2DMSArray => "sampler2DMSArray",
+            BuiltinType::SamplerBuffer => "samplerBuffer",
+            BuiltinType::ISampler1DArray => "isampler1DArray",
+            BuiltinType::ISampler2DArray => "isampler2DArray",
+            BuiltinType::ISamplerCubeArray => "isamplerCubeArray",
+            BuiltinType::ISampler2DMS => "isampler2DMS",
+            BuiltinType::ISampler2DMSArray => "isampler2DMSArray",
+            BuiltinType::ISamplerBuffer => "isamplerBuffer",
+            BuiltinType::USampler1D => "usampler1D",
+            BuiltinType::USampler2D => "usampler2D",
+            BuiltinType::USampler3D => "usampler3D",
+            BuiltinType::USamplerCube => "usamplerCube",
+            BuiltinType::USampler1DArray => "usampler1DArray",
+            BuiltinType::USampler2DArray => "usampler2DArray",
+            BuiltinType::USamplerCubeArray => "usamplerCubeArray",
+            BuiltinType::USampler2DMS => "usampler2DMS",
+            BuiltinType::USampler2DMSArray => "usampler2DMSArray",
+            BuiltinType::USamplerBuffer => "usamplerBuffer",
+            BuiltinType::Sampler1DShadow => "sampler1DShadow",
+            BuiltinType::Sampler2DShadow => "sampler2DShadow",
+            BuiltinType::SamplerCubeShadow => "samplerCubeShadow",
+            BuiltinType::Sampler1DArrayShadow => "sampler1DArrayShadow",
+            BuiltinType::Sampler2DArrayShadow => "sampler2DArrayShadow",
+            BuiltinType::SamplerCubeArrayShadow => "samplerCubeArrayShadow",
+            BuiltinType::Texture1D => "texture1D",
+            BuiltinType::Texture2D => "texture2D",
+            BuiltinType::Texture3D => "texture3D",
+            BuiltinType::TextureCube => "textureCube",
+            BuiltinType::Texture1DArray => "texture1DArray",
+            BuiltinType::Texture2DArray => "texture2DArray",
+            BuiltinType::TextureCubeArray => "textureCubeArray",
+            BuiltinType::Texture2DMS => "texture2DMS",
+            BuiltinType::Texture2DMSArray => "texture2DMSArray",
+            BuiltinType::TextureBuffer => "textureBuffer",
+            BuiltinType::ITexture1D => "itexture1D",
+            BuiltinType::ITexture2D => "itexture2D",
+            BuiltinType::ITexture3D => "itexture3D",
+            BuiltinType::ITextureCube => "itextureCube",
+            BuiltinType::ITexture1DArray => "itexture1DArray",
+            BuiltinType::ITexture2DArray => "itexture2DArray",
+            BuiltinType::ITextureCubeArray => "itextureCubeArray",
+            BuiltinType::ITexture2DMS => "itexture2DMS",
+            BuiltinType::ITexture2DMSArray => "itexture2DMSArray",
+            BuiltinType::ITextureBuffer => "itextureBuffer",
+            BuiltinType::UTexture1D => "utexture1D",
+            BuiltinType::UTexture2D => "utexture2D",
+            BuiltinType::UTexture3D => "utexture3D",
+            BuiltinType::UTextureCube => "utextureCube",
+            BuiltinType::UTexture1DArray => "utexture1DArray",
+            BuiltinType::UTexture2DArray => "utexture2DArray",
+            BuiltinType::UTextureCubeArray => "utextureCubeArray",
+            BuiltinType::UTexture2DMS => "utexture2DMS",
+            BuiltinType::UTexture2DMSArray => "utexture2DMSArray",
+            BuiltinType::UTextureBuffer => "utextureBuffer",
+            BuiltinType::Sampler => "sampler",
+            BuiltinType::SamplerShadow => "samplerShadow",
+            BuiltinType::SubpassInput => "subpassInput",
+            BuiltinType::SubpassInputMS => "subpassInputMS",
+            BuiltinType::ISubpassInput => "isubpassInput",
+            BuiltinType::ISubpassInputMS => "isubpassInputMS",
+            BuiltinType::USubpassInput => "usubpassInput",
+            BuiltinType::USubpassInputMS => "usubpassInputMS",
+            BuiltinType::AccelerationStructure => "accelerationStructure",
+            BuiltinType::RayQuery => "rayQuery",
+        };
+        f.write_str(data)
     }
 }

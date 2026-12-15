@@ -167,7 +167,17 @@ impl<I: Iterator<Item = char>> Parser<I> {
                         fields,
                         brace2_tkn: close_tkn,
                     })
-                } else {
+                } else if let Ok(Token { ty: TokenType::Operator(op), ctx }) = self.unwrap_peek() && matches!(op, Operator::MinusMinus | Operator::PlusPlus) {
+                    self.skip();
+                    Expr::PostFix(PostFixExpr {
+                        op,
+                        op_tkn: ctx,
+                        expr: Box::new(Expr::Variable(VarExpr {
+                            ident,
+                        })),
+                    })
+                }
+                else {
                     Expr::Variable(VarExpr {
                         ident,
                     })
@@ -244,7 +254,6 @@ impl<I: Iterator<Item = char>> Parser<I> {
     //     Ternary(TernaryExpr), $secon ? $parse : $parse       --DONE
     //     Access(AccessExpr),  $secon . (ident.)*              --DONE
     //     AccessFn(AccessFnExpr),  $secon . ident($parse*)     --DONE
-    //     PostFix(PostFixExpr), $secon ++ || --                --DONE
     //     Index(IndexExpr),  $secon[$parse]                    --DONE
     //     Assign(AssignExpr), $secon = $parse                  --DONE
     //     As(AsExpr),  $secon as $type                         --DONE
@@ -257,7 +266,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
                 let yes = self.parse_expr()?;
                 let colon_tkn = self.expect_next(Te![:])?.ctx;
                 let no = self.parse_expr()?;
-                Ok(Expr::Ternary(TernaryExpr {
+                self.parse_secondary_expression(Expr::Ternary(TernaryExpr {
                     cond: Box::new(primary),
                     question_tkn: ctx,
                     yes: Box::new(yes),
@@ -304,17 +313,11 @@ impl<I: Iterator<Item = char>> Parser<I> {
                     }
                 }
             }
-            Ok(Token { ty: TokenType::Operator(op), ctx }) if matches!(op, Operator::MinusMinus | Operator::PlusPlus) => {
-                self.skip();
-                Ok(Expr::PostFix(PostFixExpr {
-                    op,
-                    op_tkn: ctx,
-                    expr: Box::new(primary),
-                }))
-            }
             Ok(Token { ty: TokenType::Operator(Operator::Assign), ctx }) => {
                 self.skip();
                 let value = self.parse_expr()?;
+                // i had to change shit cuz it did parse stuff it should, i hoenstly cant tell nor can i be asked to use my brain
+                // but this should be the only case where it makes no sense to ask for more potential secondary tokens
                 Ok(Expr::Assign(AssignExpr {
                     lhs: Box::new(primary),
                     eq_tkn: ctx,
@@ -324,7 +327,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
             Ok(Token { ty: TokenType::Keyword(Keyword::As), ctx }) => {
                 self.skip();
                 let ty = self.parse_type(DefaultRuleset::default())?;
-                Ok(Expr::As(AsExpr {
+                self.parse_secondary_expression(Expr::As(AsExpr {
                     expr: Box::new(primary),
                     as_tkn: ctx,
                     ty,

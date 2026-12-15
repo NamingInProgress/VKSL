@@ -1,9 +1,11 @@
 use enum_dispatch::enum_dispatch;
+use itertools::Either;
+use crate::parser::ast::PrimitiveType;
 use crate::scope::ast::ty::Type;
 use crate::scope::ast::{Ident, Literal};
 use crate::scope::ast::stmt::Stmt;
 use crate::scope::builtins::BuiltinFn;
-use crate::scope::SharedScope;
+use crate::scope::{SharedScope, SymbolId};
 use crate::token::{Operator, TokCtx};
 
 #[enum_dispatch(Exprs2)]
@@ -79,7 +81,8 @@ pub struct AccessExpr {
     pub parent: Box<Expr>,
     pub dot_tkn: TokCtx,
     pub child: Ident,
-    pub ty: Option<Type>
+    pub ty: Option<Type>,
+    pub parent_ty: Option<Either<PrimitiveType, SymbolId>>
 }
 
 #[derive(Clone, Debug)]
