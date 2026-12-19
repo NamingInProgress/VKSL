@@ -74,12 +74,30 @@ impl Debug for ResolvedScope {
     }
 }
 
-#[derive(Copy, Clone, Debug, Ord, PartialOrd, Eq, PartialEq)]
+#[derive(Copy, Clone, Debug)]
 pub enum SymbolSpecies {
     Ident,
     Type,
-    Fn
+    Fn,
+    FnOrType
 }
+
+impl PartialEq for SymbolSpecies {
+    fn eq(&self, other: &Self) -> bool {
+        matches!((self, other),
+            (SymbolSpecies::Ident, SymbolSpecies::Ident) |
+            (SymbolSpecies::Type, SymbolSpecies::Type) |
+            (SymbolSpecies::Fn, SymbolSpecies::Fn) |
+            (SymbolSpecies::FnOrType, SymbolSpecies::FnOrType) |
+            (SymbolSpecies::FnOrType, SymbolSpecies::Fn) |
+            (SymbolSpecies::FnOrType, SymbolSpecies::Type) |
+            (SymbolSpecies::Type, SymbolSpecies::FnOrType) |
+            (SymbolSpecies::Fn, SymbolSpecies::FnOrType)
+        )
+    }
+}
+
+impl Eq for SymbolSpecies {}
 
 impl ResolvedScope {
     pub fn insert_symbol(&self, id: SymbolId, symbol: SharedSymbol) {
@@ -148,8 +166,7 @@ impl ResolvedScope {
             None => {
                 if let Some(parent) = &self.parent {
                     let parent_guard = parent.borrow();
-                    let id = parent_guard.resolve_symbol_id(name, species)?;
-                    Ok(id)
+                    parent_guard.resolve_symbol_id(name, species)
                 } else {
                     let mut hint = self.find_closest_match(s, species);
 
@@ -175,21 +192,26 @@ impl ResolvedScope {
 
                 if let Some(found) = found_species {
                     if found != species {
-                        let mut hint = self.find_closest_match(s, species);
-
-                        let err_kind = if species == SymbolSpecies::Type {
-                            ParseErrType::UnknownType(s.clone())
+                        return if let Some(parent) = &self.parent {
+                            let parent_guard = parent.borrow();
+                            parent_guard.resolve_symbol_id(name, species)
                         } else {
-                            ParseErrType::UnknownIdent(s.clone())
-                        };
+                            let mut hint = self.find_closest_match(s, species);
 
-                        hint = hint.map(|m| format!("did you perhaps mean `{m}`?"));
+                            let err_kind = if species == SymbolSpecies::Type {
+                                ParseErrType::UnknownType(s.clone())
+                            } else {
+                                ParseErrType::UnknownIdent(s.clone())
+                            };
 
-                        return Err(ParseErr {
-                            ty: err_kind,
-                            ctx: name.get_error_token(),
-                            hint,
-                        });
+                            hint = hint.map(|m| format!("did you perhaps mean `{m}`?"));
+
+                            Err(ParseErr {
+                                ty: err_kind,
+                                ctx: name.get_error_token(),
+                                hint,
+                            })
+                        }
                     }
                 }
                 Ok(*id)
@@ -210,6 +232,10 @@ impl ResolvedScope {
     pub fn get_symbol_safe(&self, id: SymbolId) -> Option<SharedSymbol> {
         let guard = self.symbols.borrow();
         guard.get(&id).cloned()
+    }
+    
+    pub fn get_species(&self, id: SymbolId) -> Option<SymbolSpecies> {
+        self.species.borrow().get(&id).cloned()
     }
 }
 
@@ -232,7 +258,7 @@ pub enum Symbol {
 #[derive(Clone, Debug)]
 pub struct VarSym {
     pub id: SymbolId,
-    pub kw_tkn: TokCtx, //None when method param
+    pub kw_tkn: TokCtx,
     pub name: Ident,
     pub colon_tkn: Option<TokCtx>,
     pub ty: Option<Type>,
@@ -244,6 +270,7 @@ pub struct VarSym {
     pub scope: SharedScope,
 
     pub is_currently_being_visited: bool,
+    pub initialized: bool,
     pub constant: Option<LitExpr>,
 }
 
@@ -355,6 +382,51 @@ macro_rules! symbol {
             let data = shared_sym.get_mut();
             let $name = enum_val_ref_mut!(Symbol, data, $target);
             $code
+        }
+    };
+
+    (($scope:ident => $sym:expr) try as $target:ident, $name:ident => $code:block) => {
+        {
+            #[allow(unused_imports)]
+            use crate::scope::Symbol;
+            #[allow(unused_imports)]
+            use mvutils::enum_val_ref;
+            #[allow(unused_imports)]
+            use core::cell::RefCell;
+            #[allow(unused_imports)]
+            use crate::scope::ResolvedScope;
+            #[allow(unused_imports)]
+            use crate::scope::SharedSymbol;
+
+            let shared_sym: SharedSymbol = $scope.borrow().get_symbol($sym);
+            let data = shared_sym.get();
+
+
+            match data {
+                Symbol::$target($name) => Some($code),
+                _ => None
+            }
+        }
+    };
+    (($scope:ident => $sym:expr) try as mut $target:ident, $name:ident => $code:block) => {
+        {
+            #[allow(unused_imports)]
+            use crate::scope::Symbol;
+            #[allow(unused_imports)]
+            use mvutils::enum_val_ref_mut;
+            #[allow(unused_imports)]
+            use core::cell::RefCell;
+            #[allow(unused_imports)]
+            use crate::scope::ResolvedScope;
+            #[allow(unused_imports)]
+            use crate::scope::SharedSymbol;
+
+            let shared_sym: SharedSymbol = $scope.borrow().get_symbol($sym);
+            let data = shared_sym.get_mut();
+            match data {
+                Symbol::$target($name) => Some($code),
+                _ => None
+            }
         }
     };
 }

@@ -77,6 +77,13 @@ impl Type {
         }
     }
 
+    pub fn is_num(&self) -> bool {
+        match self {
+            Type::Primitive(p) => p.ty.single_vec_size() == Some(1) && p.ty != PrimitiveType::Bool,
+            _ => false
+        }
+    }
+
     pub fn struct_id(&self) -> Option<SymbolId> {
         match self {
             Type::StructRef(s) => Some(s.sym),

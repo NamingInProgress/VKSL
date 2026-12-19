@@ -53,7 +53,7 @@ const test2: TestStruct = TestStruct {
 const test: vec4 = 1.0 |> vec3 <- 0.0;
 
 // i mean this is just very normal code exactly like what i write every day
-fn a() -> int {
+fn a(v: vec4) -> int {
     for (;;{ return test as ivec4 as bvec4 as ivec4 .x; }) {
         if ({ break; }) {
             let a = 10;
@@ -61,7 +61,7 @@ fn a() -> int {
     }
 
     if (true) {
-        return test2.a;
+        return v.a as int;
     }
 
     let a, b = if ({ return 5; }) {
@@ -73,6 +73,37 @@ fn a() -> int {
     return { return 0; };
 }
 
+struct A {
+    a: int;
+}
+
 fn b() {
+    fn A() {
+    }
+
+    let a' = A();
+
+    let a = 5;
+    let b;
+    let c = true ? (b = 3) : (b = 2);
+
+    let myint: vec4;
+
+    if (true) {
+        if (false) {
+            myint = test;
+        } else {
+            myint = test;
+        }
+    } else {
+        myint = test.zyxx;
+    }
+
+    a(myint);
+
+    let value = a(true ? test : test);
+
+    let value2 = test2.getA();
+
     let a = (1 2 3 { return; });
 }

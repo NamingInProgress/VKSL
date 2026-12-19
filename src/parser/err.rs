@@ -87,7 +87,7 @@ pub enum ParseErrType {
     AccessNotAllowed(Type),
     SwizzleComponentOutOfBounds(char, Type),
     NotConstFunction(BuiltinFn),
-    IllegalParamCount(BuiltinFn),
+    IllegalParamCountBuiltin(BuiltinFn),
     IllegalParams(BuiltinFn),
     IllegalUnaryType(Type, &'static str),
     IncludeNotFound(String),
@@ -111,6 +111,14 @@ pub enum ParseErrType {
     NotThisable,
     InvalidCast(PrimitiveType, PrimitiveType),
     AmbiguousType(String),
+    IllegalParamCount(String, usize, usize),
+    MismatchedParam(String, usize, Type, Type),
+    TetrahedronReturnMismatch(Type, Type),
+    NotAVariable,
+    CannotShorthandOp(Type),
+    IllegalAccessFunctionCall,
+    NotMutable(String),
+    MaybeUninit(String),
     CompilerVersionAlpha,
 }
 
@@ -289,7 +297,7 @@ impl ParseErrType {
             ParseErrType::NotConstFunction(f) => {
                 format!("function `{f}` is not callable from a constant expression")
             }
-            ParseErrType::IllegalParamCount(f) => {
+            ParseErrType::IllegalParamCountBuiltin(f) => {
                 format!("illegal parameter count for constant function `{f}`")
             }
             ParseErrType::IllegalParams(f) => {
@@ -364,6 +372,30 @@ impl ParseErrType {
             ParseErrType::AmbiguousType(t) => {
                 format!("cannot infer type of variable `{t}`")
             }
+            ParseErrType::IllegalParamCount(f, expected, got) => {
+                format!("illegal number of params for function `{f}`, expected {expected} but got {got}")
+            }
+            ParseErrType::MismatchedParam(f, idx, expected, got) => {
+                format!("illegal param type at index {idx} for function `{f}`, expected a value of type `{expected}` but got `{got}`")
+            }
+            ParseErrType::TetrahedronReturnMismatch(yes, no) => {
+                format!("mismatched types in tetrahedron operator 😱🚨❗: truthy branch returned `{yes}`, but falsy branch returned `{no}`")
+            }
+            ParseErrType::NotAVariable => {
+                "expression does not give access to a variable".to_string()
+            }
+            ParseErrType::CannotShorthandOp(ty) => {
+                format!("Type `{ty}` cannot receive modifications through the `++` and `--` operators")
+            }
+            ParseErrType::IllegalAccessFunctionCall => {
+                "cannot call function on object that is not a struct".to_string()
+            }
+            ParseErrType::NotMutable(name) => {
+                format!("`{name}` is actually a constant, and this sudden modification is highly illegal")
+            }
+            ParseErrType::MaybeUninit(name) => {
+                format!("variable `{name}` may not have been initialized")
+            }
             ParseErrType::CompilerVersionAlpha => {
                 "sad as it may be, the compiler is still in alpha and we do not support everything we should yet".to_string()
             }
@@ -426,7 +458,7 @@ impl ParseErrType {
             ParseErrType::AccessNotAllowed(_) => "illegal field access".to_string(),
             ParseErrType::SwizzleComponentOutOfBounds(e, _) => format!("swizzle with `{e}` component"),
             ParseErrType::NotConstFunction(_) => "illegal function call".to_string(),
-            ParseErrType::IllegalParamCount(_) => "illegal function call".to_string(),
+            ParseErrType::IllegalParamCountBuiltin(_) => "illegal function call".to_string(),
             ParseErrType::IllegalParams(_) => "illegal function call".to_string(),
             ParseErrType::IllegalUnaryType(_, _) => "illegal type into unary operator".to_string(),
             ParseErrType::IncludeNotFound(_) => "invalid include".to_string(),
@@ -451,6 +483,14 @@ impl ParseErrType {
             ParseErrType::NotThisable => "illegal this".to_string(),
             ParseErrType::InvalidCast(_, _) => "invalid cast".to_string(),
             ParseErrType::AmbiguousType(_) => "ambiguously typed variable".to_string(),
+            ParseErrType::IllegalParamCount(_, _, _) => "illegal function call".to_string(),
+            ParseErrType::MismatchedParam(_, _, _, _) => "illegal param type".to_string(),
+            ParseErrType::TetrahedronReturnMismatch(_, _) => "illegal tetrahedron use".to_string(),
+            ParseErrType::NotAVariable => "not a varilable reference".to_string(),
+            ParseErrType::CannotShorthandOp(_) => "illegal modification operator".to_string(),
+            ParseErrType::IllegalAccessFunctionCall => "illegal access function call".to_string(),
+            ParseErrType::NotMutable(_) => "illicit modification".to_string(),
+            ParseErrType::MaybeUninit(_) => "MaybeUninit::uninit()".to_string(),
             ParseErrType::CompilerVersionAlpha => "be excited for the update!".to_string(),
         }
     }

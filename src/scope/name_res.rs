@@ -47,6 +47,7 @@ fn make_var(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::VarDe
         constant: None,
 
         scope: current_scope.clone(),
+        initialized: false,
     })))
 }
 
@@ -64,7 +65,9 @@ fn make_const(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast::
         cnst: stmt.cnst,
         is_currently_being_visited: false,
         constant: None,
+
         scope: current_scope.clone(),
+        initialized: true,
     });
     let mut guard = current_scope.borrow_mut();
     let data = Rc::new(DangerousCell::new(data));
@@ -133,6 +136,7 @@ fn make_input(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::Inp
         constant: None,
 
         scope: current_scope.clone(),
+        initialized: true,
     })))
 }
 
@@ -152,6 +156,7 @@ fn make_output(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::Ou
         constant: None,
 
         scope: current_scope.clone(),
+        initialized: true,
     })))
 }
 
@@ -171,6 +176,7 @@ fn make_provide(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::P
         constant: None,
 
         scope: current_scope.clone(),
+        initialized: true,
     })))
 }
 
@@ -190,6 +196,7 @@ fn make_push_const(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast
         constant: None,
 
         scope: current_scope.clone(),
+        initialized: true,
     })))
 }
 
@@ -579,22 +586,26 @@ pub fn conv_expr(expr: PExpr, current_scope: &SharedScope) -> Result<Expr> {
                     close_tkn: e.close_tkn,
                     ty: None,
                 })
-            } else if let Ok(ident) = resolve_ident(e.ident.clone(), current_scope, SymbolSpecies::Type) {
-                Expr::Constructor(ConstructorExpr {
-                    ident,
-                    open_tkn: e.open_tkn,
-                    args,
-                    close_tkn: e.close_tkn,
-                    ty: None,
-                })
             } else {
-                Expr::FnCall(FnCallExpr {
-                    ident: resolve_ident(e.ident, current_scope, SymbolSpecies::Fn)?,
-                    open_tkn: e.open_tkn,
-                    args,
-                    close_tkn: e.close_tkn,
-                    ty: None,
-                })
+                let ident = resolve_ident(e.ident.clone(), current_scope, SymbolSpecies::FnOrType)?;
+
+                if current_scope.borrow().get_species(ident.symbol).unwrap() == SymbolSpecies::Type {
+                    Expr::Constructor(ConstructorExpr {
+                        ident,
+                        open_tkn: e.open_tkn,
+                        args,
+                        close_tkn: e.close_tkn,
+                        ty: None,
+                    })
+                } else {
+                    Expr::FnCall(FnCallExpr {
+                        ident: resolve_ident(e.ident, current_scope, SymbolSpecies::Fn)?,
+                        open_tkn: e.open_tkn,
+                        args,
+                        close_tkn: e.close_tkn,
+                        ty: None,
+                    })
+                }
             }
         }
         PExpr::Access(e) => {

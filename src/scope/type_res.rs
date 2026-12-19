@@ -12,6 +12,7 @@ use crate::{parser, symbol};
 use crate::compiler::VkslCompiler;
 use crate::scope::builtins::BuiltinFn;
 
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum ExprFlavour {
     Lit,
     Const,
@@ -19,13 +20,22 @@ pub enum ExprFlavour {
     Var
 }
 
-fn never() -> parser::Result<(Type, ExprFlavour)> {
-    Ok((Type::Never, ExprFlavour::Const))
+impl ExprFlavour {
+    pub fn merge(self, other: ExprFlavour) -> Self {
+         match (self, other) {
+             (ExprFlavour::Const, _) | (_, ExprFlavour::Const) => ExprFlavour::Const,
+             (ExprFlavour::Var, ExprFlavour::Var) => ExprFlavour::Var,
+             (ExprFlavour::Lit, ExprFlavour::Lit) => ExprFlavour::Lit,
+             _ => ExprFlavour::Temp
+         }
+    }
 }
 
 // I'm not an interface, but I Resolve Types!
 pub struct ITypeResolver<'compiler> {
     compiler: &'compiler mut VkslCompiler,
+
+    janitor: IInitJanitor,
 
     expected_returns: Vec<Type>,
     returned: bool,
@@ -36,6 +46,9 @@ pub struct ITypeResolver<'compiler> {
     this_types: Vec<SymbolId>,
     in_loop: bool,
     loop_interrputed: bool,
+
+    cache_inits: bool,
+    inits: Vec<Vec<SymbolId>>,
 }
 
 macro_rules! matches_prim {
@@ -73,10 +86,49 @@ macro_rules! check_primitives {
     }}
 }
 
+pub struct IInitJanitor {
+    scope: Option<SharedScope>
+}
+
+impl IInitJanitor {
+    pub fn new() -> Self {
+        IInitJanitor {
+            scope: None
+        }
+    }
+
+    pub fn clean_inits(&self, inits: &[SymbolId]) {
+        let scope = self.scope.as_ref().expect("Janitor was fired or didnt show up to work!");
+        for init in inits {
+            symbol!((scope => *init) as mut Variable, sym => {
+               sym.initialized = false;
+            });
+        }
+    }
+
+    pub fn clean_unique_inits(&self, branch_a: Vec<SymbolId>, mut branch_b: Vec<SymbolId>) -> Vec<SymbolId> {
+        branch_b.sort();
+        let mut inits = Vec::with_capacity(branch_a.len());
+        let mut real_inits = Vec::with_capacity(branch_a.len());
+        for init in branch_a {
+            if let Ok(idx) = branch_b.binary_search(&init) {
+                branch_b.remove(idx);
+                real_inits.push(init);
+            } else {
+                inits.push(init);
+            }
+        }
+        inits.append(&mut branch_b);
+        self.clean_inits(&inits);
+        real_inits
+    }
+}
+
 impl<'compiler> ITypeResolver<'compiler> {
     pub fn new(compiler: &'compiler mut VkslCompiler) -> Self {
         ITypeResolver {
             compiler,
+            janitor: IInitJanitor::new(),
 
             expected_returns: vec![],
             returned: false,
@@ -87,10 +139,26 @@ impl<'compiler> ITypeResolver<'compiler> {
             this_types: vec![],
             in_loop: false,
             loop_interrputed: false,
+
+            cache_inits: false,
+            inits: vec![],
         }
     }
 
+    fn push_branch(&mut self) -> bool {
+        let prev = self.cache_inits;
+        self.cache_inits = true;
+        self.inits.push(Vec::new());
+        prev
+    }
+
+    fn pop_branch(&mut self, prev: bool) -> Vec<SymbolId> {
+        self.cache_inits = prev;
+        self.inits.pop().unwrap()
+    }
+
     pub fn resolve_types(&mut self, ast: &mut Ast, scope: &SharedScope) -> parser::Result<()> {
+        self.janitor.scope = Some(scope.clone());
         // TODO: figure out whether function recusion check happens after simple always on optimizations? (maybe we dont have them in which case we build the static call graph here)
         for stmt in ast {
             self.handle_stmt(stmt, scope)?;
@@ -101,6 +169,12 @@ impl<'compiler> ITypeResolver<'compiler> {
 
     fn handle_stmt(&mut self, stmt: &mut Stmt, scope: &SharedScope) -> parser::Result<()> {
         macro_rules! opt_stmt {
+            ($path:expr, $code:block else $code2:block) => {
+                if let Some(stmt) = &mut $path {
+                    self.handle_stmt(stmt, scope)?;
+                    $code
+                } else $code2
+            };
             ($path:expr, $code:block) => {
                 if let Some(stmt) = &mut $path {
                     self.handle_stmt(stmt, scope)?;
@@ -258,6 +332,8 @@ impl<'compiler> ITypeResolver<'compiler> {
                 debug_assert!(!self.returned);
                 debug_assert!(!self.loop_interrputed);
 
+                let prev = self.push_branch();
+
                 self.handle_stmt(&mut i.branch, scope)?;
 
                 // unless the retard known as myself fucks this up later these should never be both true
@@ -269,11 +345,23 @@ impl<'compiler> ITypeResolver<'compiler> {
                 self.returned = false;
                 self.loop_interrputed = false;
 
+                let a = self.pop_branch(prev);
+                self.janitor.clean_inits(&a);
+                let prev = self.push_branch();
+
                 opt_stmt!(i.else_branch, {
                     debug_assert!(!self.returned || !self.yielded);
                     self.yielded = (true_yielded || true_returned) && (self.yielded || self.returned) && (self.yielded || true_yielded);
                     self.loop_interrputed = (true_loopi || true_returned) && (self.loop_interrputed || self.returned) && (self.loop_interrputed || true_loopi);
                     self.returned &= true_returned;
+
+                    let b = self.pop_branch(prev);
+                    let mut keep = self.janitor.clean_unique_inits(a, b);
+                    if self.cache_inits {
+                        self.inits.last_mut().unwrap().append(&mut keep);
+                    }
+                } else {
+                    self.pop_branch(prev);
                 });
             }
             Stmt::For(f) => {
@@ -295,7 +383,10 @@ impl<'compiler> ITypeResolver<'compiler> {
                 debug_assert!(!self.returned);
                 debug_assert!(!self.loop_interrputed);
 
+                let prev = self.push_branch();
                 opt_expr!(f.after_run, &f.scope);
+                let inits = self.pop_branch(prev);
+                self.janitor.clean_inits(&inits);
 
                 self.yielded = false;
                 self.returned = false;
@@ -304,12 +395,18 @@ impl<'compiler> ITypeResolver<'compiler> {
                 let prev_loop = self.in_loop;
                 self.in_loop = true;
 
+                let prev = self.push_branch();
                 self.handle_stmt(&mut f.block, &f.scope)?;
                 debug_assert!(!self.returned || !self.yielded);
+
+                let mut inits = self.pop_branch(prev);
 
                 if f.cond.is_some() {
                     self.returned = false;
                     self.yielded = false;
+                    self.janitor.clean_inits(&inits);
+                } else if self.cache_inits {
+                    self.inits.last_mut().unwrap().append(&mut inits);
                 }
 
                 self.loop_interrputed = false;
@@ -327,8 +424,12 @@ impl<'compiler> ITypeResolver<'compiler> {
                 let prev_loop = self.in_loop;
                 self.in_loop = true;
 
+                let prev = self.push_branch();
                 self.handle_stmt(&mut w.block, scope)?;
                 debug_assert!(!self.returned || !self.yielded);
+
+                let inits = self.pop_branch(prev);
+                self.janitor.clean_inits(&inits);
 
                 // idk i dont think we can guarantee at least 1 run of the loop as of this level of ast
                 self.returned = false;
@@ -339,13 +440,17 @@ impl<'compiler> ITypeResolver<'compiler> {
             }
             Stmt::MethodDecl(s) => {
                 let prev_this = self.this_allowed;
+                let prev_init = self.cache_inits;
                 self.this_allowed = false;
+                self.cache_inits = false;
                 self.handle_method_decl(s, scope)?;
                 self.this_allowed = prev_this;
+                self.cache_inits = prev_init;
             },
             Stmt::VarDecl(v) => {
                 symbol!((scope => v.symbol) as mut Variable, sym => {
                     opt_expr!(sym.init; ty => {
+                        sym.initialized = true;
                         if matches!(ty, Type::Never) {
                             *stmt = Stmt::Expr(ExprStmt {
                                 expr: sym.init.take().unwrap(),
@@ -428,12 +533,15 @@ impl<'compiler> ITypeResolver<'compiler> {
 
             Stmt::Struct(s) => {
                 let prev_this = self.this_allowed;
+                let prev_init = self.cache_inits;
                 self.this_allowed = true;
+                self.cache_inits = false;
                 self.this_types.push(s.symbol);
                 for method in &mut s.methods {
                     self.handle_method_decl(method, &s.scope)?;
                 }
                 self.this_allowed = prev_this;
+                self.cache_inits = prev_init;
                 self.this_types.pop();
             }
             Stmt::Block(b) => {
@@ -535,14 +643,7 @@ impl<'compiler> ITypeResolver<'compiler> {
     fn handle_expr_including_maybeuninit_variable(&mut self, expr: &mut Expr, scope: &SharedScope) -> parser::Result<Either<(Type, ExprFlavour), SymbolId>> {
         match expr {
             Expr::Variable(v) => {
-                symbol!((scope => v.ident.symbol) as Variable, sym => {
-                    if let Some(ty) = sym.ty.clone() {
-                        v.ty = Some(ty.clone());
-                        Ok(Either::Left((ty, sym.cnst.yn(ExprFlavour::Const, ExprFlavour::Var))))
-                    } else {
-                        Ok(Either::Right(v.ident.symbol))
-                    }
-                })
+                Ok(Either::Right(v.ident.symbol))
             }
             e => {
                 let ty = self.handle_expr(e, scope)?;
@@ -555,7 +656,66 @@ impl<'compiler> ITypeResolver<'compiler> {
         match expr {
             Expr::Unary(a) => self.handle_un_op(a, scope),
             Expr::Binary(b) => self.handle_bin_op(b, scope),
-            // Expr::FnCall(_) => {}
+            Expr::FnCall(f) => {
+                let mut args = Vec::with_capacity(f.args.len());
+                let mut components = Vec::with_capacity(f.args.len());
+
+                let mut exterminate = false;
+
+                for (mut arg, tkn) in f.args.drain(..) {
+                    let (ty, _) = self.handle_expr(&mut arg, scope)?;
+                    if matches!(ty, Type::Never) {
+                        exterminate = true;
+                        args.push((arg, tkn));
+                        break;
+                    }
+
+                    components.push((ty, tkn.clone()));
+                    args.push((arg, tkn));
+                }
+
+                if exterminate {
+                    *expr = Expr::Block(BlockExpr {
+                        open_tkn: TokCtx::empty(),
+                        scope: scope.clone(),
+                        stmts: args.into_iter().map(|(expr, _)| Stmt::Expr(ExprStmt { expr, semi_tkn: TokCtx::empty() })).collect(),
+                        close_tkn: TokCtx::empty(),
+                        ty: Some(Type::Never),
+                    });
+                    return Ok((Type::Never, ExprFlavour::Lit));
+                }
+
+                f.args = args;
+
+                let ty = symbol!((scope => f.ident.symbol) as Function, sym => {
+                    if sym.params.len() != components.len() {
+                        return Err(ParseErr {
+                            ty: ParseErrType::IllegalParamCount(f.ident.val.clone(), sym.params.len(), components.len()),
+                            ctx: f.ident.tkn.clone(),
+                            hint: Some((sym.params.len() > components.len()).yn("consider adding the missing parameters", "consider removing trailing parameters").to_string()),
+                        })
+                    }
+
+                    let fn_scope = &sym.scope;
+                    for (idx, param) in sym.params.iter().enumerate() {
+                        symbol!((fn_scope => *param) as FnParam, param => {
+                            if param.ty != components[idx].0 {
+                                // TODO: yes still the token context being shitty, please fix future me
+                                return Err(ParseErr {
+                                    ty: ParseErrType::MismatchedParam(f.ident.val.clone(), idx, param.ty.clone(), components[idx].0.clone()),
+                                    ctx: f.ident.tkn.clone(),
+                                    hint: Some(format!("consider changing the type of the parameter to be {}", param.ty)),
+                                })
+                            }
+                        })
+                    }
+
+                    sym.return_type.clone()
+                });
+
+                Ok((ty, ExprFlavour::Temp))
+            }
+
             // Expr::BuiltinFnCall(_) => {
             //     // oh no
             // }
@@ -567,16 +727,10 @@ impl<'compiler> ITypeResolver<'compiler> {
                     return Ok((Type::Never, flavour));
                 }
 
-                if parent.is_struct() {
-                    let symbol = match parent {
-                        Type::StructRef(s) => s.sym,
-                        Type::StructDef(s) => s.sym,
-                        _ => unreachable!(),
-                    };
-
+                if let Some(symbol) = parent.struct_id() {
                     symbol!((scope => symbol) as Struct, sym => {
                         let Some(fields) = sym.resolved_fields.as_ref() else {
-                            panic!("can we please crucify whoever made the stupid fuckass shitty name_res it DOESNT FUCKING WORK!")
+                            panic!("can we please crucify whoever made the stupid fuckass shitty const_eval it DOESNT FUCKING WORK!")
                         };
 
                         let Some(ty) = fields.get(&a.child.val) else {
@@ -645,17 +799,30 @@ impl<'compiler> ITypeResolver<'compiler> {
 
             }
             Expr::Variable(v) => {
-                symbol!((scope => v.ident.symbol) as Variable, sym => {
+                if let Some(res) = symbol!((scope => v.ident.symbol) try as Variable, sym => {
+                    if !sym.initialized {
+                        return Err(ParseErr {
+                            ty: ParseErrType::MaybeUninit(v.ident.val.clone()),
+                            ctx: v.ident.tkn.clone(),
+                            hint: Some("you cannot use a variable before it is initialized".to_string()),
+                        });
+                    }
+
                     if let Some(ty) = sym.ty.clone() {
                         v.ty = Some(ty.clone());
                         Ok((ty, sym.cnst.yn(ExprFlavour::Const, ExprFlavour::Var)))
                     } else {
                         Err(ParseErr {
                             ty: ParseErrType::AmbiguousType(v.ident.val.clone()),
-                            ctx: v.ident.tkn.clone(),
+                            ctx: sym.name.tkn.clone(),
                             hint: Some(format!("consider adding a type to the declaration of `{}`: `let {}: <ty>;", v.ident.val, v.ident.val)),
                         })
                     }
+                }) { return res; }
+
+                symbol!((scope => v.ident.symbol) as FnParam, sym => {
+                    v.ty = Some(sym.ty.clone());
+                    Ok((sym.ty.clone(), ExprFlavour::Var))
                 })
             }
             Expr::Literal(l) => {
@@ -715,7 +882,6 @@ impl<'compiler> ITypeResolver<'compiler> {
                 Ok((*ty.component, flavour))
             }
             Expr::TupleAccess(t) => {
-
                 let (ty, flavour) = self.handle_expr(&mut t.tuple, scope)?;
                 if matches!(ty, Type::Never) {
                     *expr = *t.tuple.clone();
@@ -744,9 +910,60 @@ impl<'compiler> ITypeResolver<'compiler> {
                 Ok((ty, flavour))
             }
 
-            // Expr::Ternary(_) => {}
-            // Expr::PreFix(_) => {}
-            // Expr::PostFix(_) => {}
+            Expr::PreFix(e) => {
+                let (ty, flavour) = self.handle_expr(&mut e.expr, scope)?;
+                if matches!(ty, Type::Never) {
+                    *expr = *e.expr.clone();
+                    return Ok((Type::Never, flavour));
+                }
+
+                if flavour != ExprFlavour::Var {
+                    return Err(ParseErr {
+                        ty: ParseErrType::NotAVariable,
+                        ctx: e.op_tkn.clone(),
+                        hint: Some("`++` and `--` require a mutable variable to modify".to_string()),
+                    });
+                }
+
+                if !ty.is_num() {
+                    return Err(ParseErr {
+                        ty: ParseErrType::CannotShorthandOp(ty),
+                        ctx: e.op_tkn.clone(),
+                        hint: Some(format!("{} can only be applied to numbers", e.op)),
+                    })
+                }
+
+                e.ty = Some(ty.clone());
+
+                Ok((ty, ExprFlavour::Temp))
+            }
+            Expr::PostFix(e) => {
+                let (ty, flavour) = self.handle_expr(&mut e.expr, scope)?;
+                if matches!(ty, Type::Never) {
+                    *expr = *e.expr.clone();
+                    return Ok((Type::Never, flavour));
+                }
+
+                if flavour != ExprFlavour::Var {
+                    return Err(ParseErr {
+                        ty: ParseErrType::NotAVariable,
+                        ctx: e.op_tkn.clone(),
+                        hint: Some("`++` and `--` require a mutable variable to modify".to_string()),
+                    });
+                }
+
+                if !ty.is_num() {
+                    return Err(ParseErr {
+                        ty: ParseErrType::CannotShorthandOp(ty),
+                        ctx: e.op_tkn.clone(),
+                        hint: Some(format!("{} can only be applied to numbers", e.op)),
+                    })
+                }
+
+                e.ty = Some(ty.clone());
+
+                Ok((ty, ExprFlavour::Temp))
+            }
             Expr::Tuple(t) => {
                 let mut args = Vec::with_capacity(t.args.len());
                 let mut components = Vec::with_capacity(t.args.len());
@@ -848,8 +1065,186 @@ impl<'compiler> ITypeResolver<'compiler> {
 
                 Ok((ty, ExprFlavour::Temp))
             }
-            // Expr::Assign(_) => {}
-            // Expr::AccessFnCall(_) => {}
+            Expr::Assign(a) => {
+                let either_or = self.handle_expr_including_maybeuninit_variable(&mut a.lhs, scope)?;
+
+                match either_or {
+                    Either::Left((ty, flavour)) => {
+                        if matches!(ty, Type::Never) {
+                            *expr = *a.lhs.clone();
+                            return Ok((Type::Never, flavour));
+                        }
+
+                        if flavour != ExprFlavour::Var {
+                            return Err(ParseErr {
+                                ty: ParseErrType::NotAVariable,
+                                ctx: a.eq_tkn.clone(),
+                                hint: Some("you can only assign values to variables".to_string()),
+                            });
+                        }
+
+                        let (value, flavour2) = self.handle_expr(&mut a.rhs, scope)?;
+                        if matches!(value, Type::Never) {
+                            *expr = Expr::Block(BlockExpr {
+                                open_tkn: TokCtx::empty(),
+                                scope: scope.clone(),
+                                stmts: vec![
+                                    Stmt::Expr(ExprStmt {
+                                        expr: *a.lhs.clone(),
+                                        semi_tkn: a.eq_tkn.clone(),
+                                    }),
+                                    Stmt::Expr(ExprStmt {
+                                        expr: *a.rhs.clone(),
+                                        semi_tkn: TokCtx::empty(),
+                                    }),
+                                ],
+                                close_tkn: TokCtx::empty(),
+                                ty: Some(Type::Never),
+                            });
+                            return Ok((Type::Never, flavour2));
+                        }
+
+                        if ty != value {
+                            return Err(ParseErr {
+                                ctx: a.eq_tkn.clone(),
+                                hint: Some(format!("consider changing type of the expression to {ty}")),
+                                ty: ParseErrType::MismatchedTypes("assign".to_string(), ty, value),
+                            })
+                        }
+
+                        Ok((value, ExprFlavour::Temp))
+                    }
+                    Either::Right(i) => {
+                        symbol!((scope => i) as mut Variable, sym => {
+                            if sym.cnst {
+                                return Err(ParseErr {
+                                    ty: ParseErrType::NotMutable(sym.name.val.clone()),
+                                    ctx: a.eq_tkn.clone(),
+                                    hint: Some("as the name suggests, a constant is constant, and thus may not be modified".to_string()),
+                                });
+                            }
+
+                            let (value, flavour2) = self.handle_expr(&mut a.rhs, scope)?;
+                            if matches!(value, Type::Never) {
+                                *expr = Expr::Block(BlockExpr {
+                                    open_tkn: TokCtx::empty(),
+                                    scope: scope.clone(),
+                                    stmts: vec![
+                                        Stmt::Expr(ExprStmt {
+                                            expr: *a.lhs.clone(),
+                                            semi_tkn: a.eq_tkn.clone(),
+                                        }),
+                                        Stmt::Expr(ExprStmt {
+                                            expr: *a.rhs.clone(),
+                                            semi_tkn: TokCtx::empty(),
+                                        }),
+                                    ],
+                                    close_tkn: TokCtx::empty(),
+                                    ty: Some(Type::Never),
+                                });
+                                return Ok((Type::Never, flavour2));
+                            }
+
+                            if let Some(ty) = sym.ty.clone() {
+                                if ty != value {
+                                    return Err(ParseErr {
+                                        ctx: a.eq_tkn.clone(),
+                                        hint: Some(format!("consider changing type of the expression to {ty}")),
+                                        ty: ParseErrType::MismatchedTypes("assign".to_string(), ty, value),
+                                    })
+                                }
+                            } else {
+                                sym.ty = Some(value.clone());
+                            }
+
+                            if !sym.initialized && self.cache_inits {
+                                sym.initialized = true;
+                                self.inits.last_mut().unwrap().push(i);
+                            }
+
+                            Ok((value, ExprFlavour::Temp))
+                        })
+                    },
+                }
+            }
+            Expr::AccessFnCall(a) => {
+
+                let mut args = Vec::with_capacity(a.args.len());
+                let mut components = Vec::with_capacity(a.args.len());
+
+                let mut exterminate = false;
+
+                for (mut arg, tkn) in a.args.drain(..) {
+                    let (ty, _) = self.handle_expr(&mut arg, scope)?;
+                    if matches!(ty, Type::Never) {
+                        exterminate = true;
+                        args.push((arg, tkn));
+                        break;
+                    }
+
+                    components.push((ty, tkn.clone()));
+                    args.push((arg, tkn));
+                }
+
+                if exterminate {
+                    *expr = Expr::Block(BlockExpr {
+                        open_tkn: TokCtx::empty(),
+                        scope: scope.clone(),
+                        stmts: args.into_iter().map(|(expr, _)| Stmt::Expr(ExprStmt { expr, semi_tkn: TokCtx::empty() })).collect(),
+                        close_tkn: TokCtx::empty(),
+                        ty: Some(Type::Never),
+                    });
+                    return Ok((Type::Never, ExprFlavour::Lit));
+                }
+
+                a.args = args;
+
+                let (parent, flavour) = self.handle_expr(&mut a.parent, scope)?;
+                if matches!(parent, Type::Never) {
+                    *expr = *a.parent.clone();
+                    return Ok((Type::Never, flavour));
+                }
+
+                let Some(symbol) = parent.struct_id() else {
+                    return Err(ParseErr {
+                        ty: ParseErrType::IllegalAccessFunctionCall,
+                        ctx: a.ident.tkn.clone(),
+                        hint: Some("consider removing this erroneous function call".to_string()),
+                    });
+                };
+
+                let ty = symbol!((scope => symbol) as Struct, sym => {
+                    let fn_id = sym.internal_scope.borrow().resolve_symbol_id(&a.ident.downgrade(), SymbolSpecies::Fn)?;
+
+                    symbol!((scope => fn_id) as Function, sym => {
+                        if sym.params.len() != components.len() {
+                            return Err(ParseErr {
+                                ty: ParseErrType::IllegalParamCount(a.ident.val.clone(), sym.params.len(), components.len()),
+                                ctx: a.ident.tkn.clone(),
+                                hint: Some((sym.params.len() > components.len()).yn("consider adding the missing parameters", "consider removing trailing parameters").to_string()),
+                            })
+                        }
+
+                        let fn_scope = &sym.scope;
+                        for (idx, param) in sym.params.iter().enumerate() {
+                            symbol!((fn_scope => *param) as FnParam, param => {
+                                if param.ty != components[idx].0 {
+                                    // TODO: same todo as like all the others in this file
+                                    return Err(ParseErr {
+                                        ty: ParseErrType::MismatchedParam(a.ident.val.clone(), idx, param.ty.clone(), components[idx].0.clone()),
+                                        ctx: a.ident.tkn.clone(),
+                                        hint: Some(format!("consider changing the type of the parameter to be {}", param.ty)),
+                                    })
+                                }
+                            })
+                        }
+
+                        sym.return_type.clone()
+                    })
+                });
+
+                Ok((ty, ExprFlavour::Temp))
+            }
             Expr::This(t) => {
                 if !self.this_allowed || self.this_types.is_empty() {
                     return Err(ParseErr {
@@ -984,7 +1379,10 @@ impl<'compiler> ITypeResolver<'compiler> {
                 let prev_yield = self.yield_ty.take();
                 self.yieldable = true;
 
+                let prev = self.push_branch();
                 self.handle_stmt(&mut i.branch, scope)?;
+                let a = self.pop_branch(prev);
+                self.janitor.clean_inits(&a);
 
                 debug_assert!(!self.returned || !self.yielded);
                 let true_yielded = self.yielded;
@@ -994,12 +1392,20 @@ impl<'compiler> ITypeResolver<'compiler> {
                 self.returned = false;
                 self.loop_interrputed = false;
 
+                let prev = self.push_branch();
                 self.handle_stmt(&mut i.else_branch, scope)?;
                 debug_assert!(!self.returned || !self.yielded);
                 let else_yielded = self.yielded;
                 self.yielded = (true_yielded || true_returned) && (self.yielded || self.returned) && (self.yielded || true_yielded);
                 self.loop_interrputed = (true_loopi || true_returned) && (self.loop_interrputed || self.returned) && (self.loop_interrputed || true_loopi);
                 self.returned &= true_returned;
+
+                let b = self.pop_branch(prev);
+                let mut keep = self.janitor.clean_unique_inits(a, b);
+
+                if self.cache_inits {
+                    self.inits.last_mut().unwrap().append(&mut keep);
+                }
 
                 if !self.yielded && (true_yielded | else_yielded) {
                     if self.yield_ty.as_ref().unwrap() != &Type::Void {
@@ -1026,6 +1432,71 @@ impl<'compiler> ITypeResolver<'compiler> {
                 i.ty = Some(ty.clone());
 
                 Ok((ty, ExprFlavour::Temp))
+            }
+            Expr::Ternary(t) => {
+                if self.returned || self.loop_interrputed || self.yielded {
+                    return Ok((Type::Never, ExprFlavour::Const));
+                }
+
+                let (ty, flavour) = self.handle_expr(&mut t.cond, scope)?;
+
+                if matches!(ty, Type::Never) {
+                    *expr = *t.cond.clone();
+                    return Ok((Type::Never, flavour));
+                }
+
+                if ty != PrimitiveType::Bool.into() {
+                    return Err(ParseErr {
+                        ty: ParseErrType::IllegalConditionType(ty),
+                        ctx: t.question_tkn.clone(),
+                        hint: Some("conditions must always resolve to a boolean".to_string()),
+                    });
+                }
+
+                debug_assert!(!self.yielded);
+
+                let prev = self.push_branch();
+                let (yes_ty, yes_flavour) = self.handle_expr(&mut t.yes, scope)?;
+                let a = self.pop_branch(prev);
+                self.janitor.clean_inits(&a);
+
+                debug_assert!(!self.returned || !self.yielded);
+                let true_yielded = self.yielded;
+                let true_returned = self.returned;
+                let true_loopi = self.loop_interrputed;
+                self.yielded = false;
+                self.returned = false;
+                self.loop_interrputed = false;
+
+                let prev = self.push_branch();
+                let (no_ty, no_flavour) = self.handle_expr(&mut t.no, scope)?;
+                debug_assert!(!self.returned || !self.yielded);
+                self.yielded = (true_yielded || true_returned) && (self.yielded || self.returned) && (self.yielded || true_yielded);
+                self.loop_interrputed = (true_loopi || true_returned) && (self.loop_interrputed || self.returned) && (self.loop_interrputed || true_loopi);
+                self.returned &= true_returned;
+
+                let b = self.pop_branch(prev);
+                let mut keep = self.janitor.clean_unique_inits(a, b);
+
+                if self.cache_inits {
+                    self.inits.last_mut().unwrap().append(&mut keep);
+                }
+
+                if self.returned || self.loop_interrputed || self.yielded {
+                    return Ok((Type::Never, ExprFlavour::Const));
+                }
+
+                if yes_ty != no_ty {
+                    return Err(ParseErr {
+                        ty: ParseErrType::TetrahedronReturnMismatch(yes_ty, no_ty),
+                        hint: Some("consider changing the types of the expressions in the tetrahedron operator".to_string()),
+                        ctx: t.colon_tkn.clone(),
+                    });
+                }
+
+                t.ty = Some(yes_ty.clone());
+
+                Ok((yes_ty, yes_flavour.merge(no_flavour)))
             }
 
             Expr::Nonuniform(n) => Err(ParseErr {

@@ -514,7 +514,7 @@ impl<'compiler> ConstEval<'compiler> {
                     }
                     Err(BuiltinFnError::IllegalParamCount) => {
                         return Err(ParseErr {
-                            ty: ParseErrType::IllegalParamCount(f.function),
+                            ty: ParseErrType::IllegalParamCountBuiltin(f.function),
                             ctx: f.name_tkn,
                             hint: None,
                         })

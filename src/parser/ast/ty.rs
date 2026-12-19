@@ -525,7 +525,7 @@ impl Display for PrimitiveType {
 
 impl From<PrimitivePrimitiveType> for PrimitiveType {
     fn from(value: PrimitivePrimitiveType) -> Self {
-        match (value) {
+        match value {
             PrimitivePrimitiveType::F32 => PrimitiveType::F32,
             PrimitivePrimitiveType::F64 => PrimitiveType::F64,
             PrimitivePrimitiveType::Int => PrimitiveType::Int,
