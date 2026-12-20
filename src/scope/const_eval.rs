@@ -188,7 +188,7 @@ impl<'compiler> ConstEval<'compiler> {
                         for field in &sym.fields {
                             symbol!((struct_scope => *field) as mut Field, field_sym => {
                                 field_sym.ty = self.handle_type(field_sym.ty.clone(), scope)?;
-                                resolved_fields.insert(field_sym.name.val.clone(), field_sym.ty.clone());
+                                resolved_fields.insert(field_sym.name.val.clone(), (field_sym.ty.clone(), *field));
                             });
                         }
                         sym.is_currently_being_visited = false;
@@ -298,7 +298,7 @@ impl<'compiler> ConstEval<'compiler> {
                         for field in &sym.fields {
                             symbol!((struct_scope => *field) as mut Field, field_sym => {
                                 field_sym.ty = self.handle_type(field_sym.ty.clone(), scope)?;
-                                resolved_fields.insert(field_sym.name.val.clone(), field_sym.ty.clone());
+                                resolved_fields.insert(field_sym.name.val.clone(), (field_sym.ty.clone(), *field));
                             });
                         }
                         sym.is_currently_being_visited = false;
@@ -908,7 +908,7 @@ impl<'compiler> ConstEval<'compiler> {
                         let struct_scope = &desired_struct.internal_scope;
                         symbol!((struct_scope => *field) as mut Field, field_sym => {
                             field_sym.ty = self.handle_type(field_sym.ty.clone(), struct_scope)?;
-                            resolved_fields.insert(field_sym.name.val.clone(), field_sym.ty.clone());
+                            resolved_fields.insert(field_sym.name.val.clone(), (field_sym.ty.clone(), *field));
                         });
                     }
                     desired_struct.is_currently_being_visited = false;
@@ -930,7 +930,7 @@ impl<'compiler> ConstEval<'compiler> {
                         })
                     }
 
-                    if let Some(expected_type) = remaining_fields.remove(&arg.name.val) {
+                    if let Some((expected_type, _)) = remaining_fields.remove(&arg.name.val) {
                         if expected_type != value.lit.ty() {
                             return Err(ParseErr {
                                 ty: ParseErrType::TypeError(expected_type, value.lit.ty()),

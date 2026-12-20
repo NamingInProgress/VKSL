@@ -78,10 +78,11 @@ struct A {
 }
 
 fn b() {
-    fn A() {
-    }
+    let a' = A(1);
 
-    let a' = A();
+    let a'' = A {
+        a: 10
+    };
 
     let a = 5;
     let b;

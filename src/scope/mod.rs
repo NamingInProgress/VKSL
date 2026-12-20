@@ -308,7 +308,7 @@ pub struct StructSym {
     pub brace2_tkn: TokCtx,
 
     pub is_currently_being_visited: bool,
-    pub resolved_fields: Option<HashMap<String, Type>>,
+    pub resolved_fields: Option<HashMap<String, (Type, SymbolId)>>,
 }
 
 #[derive(Clone, Debug)]

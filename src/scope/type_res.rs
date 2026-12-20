@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use itertools::{Either, Itertools};
 use mvutils::utils::TetrahedronOp;
 use crate::parser::ast::{PrimitiveType, TupleType};
@@ -690,7 +691,7 @@ impl<'compiler> ITypeResolver<'compiler> {
                 let ty = symbol!((scope => f.ident.symbol) as Function, sym => {
                     if sym.params.len() != components.len() {
                         return Err(ParseErr {
-                            ty: ParseErrType::IllegalParamCount(f.ident.val.clone(), sym.params.len(), components.len()),
+                            ty: ParseErrType::IllegalParamCount("function", f.ident.val.clone(), sym.params.len(), components.len()),
                             ctx: f.ident.tkn.clone(),
                             hint: Some((sym.params.len() > components.len()).yn("consider adding the missing parameters", "consider removing trailing parameters").to_string()),
                         })
@@ -702,7 +703,7 @@ impl<'compiler> ITypeResolver<'compiler> {
                             if param.ty != components[idx].0 {
                                 // TODO: yes still the token context being shitty, please fix future me
                                 return Err(ParseErr {
-                                    ty: ParseErrType::MismatchedParam(f.ident.val.clone(), idx, param.ty.clone(), components[idx].0.clone()),
+                                    ty: ParseErrType::MismatchedParam("function", f.ident.val.clone(), idx, param.ty.clone(), components[idx].0.clone()),
                                     ctx: f.ident.tkn.clone(),
                                     hint: Some(format!("consider changing the type of the parameter to be {}", param.ty)),
                                 })
@@ -733,7 +734,7 @@ impl<'compiler> ITypeResolver<'compiler> {
                             panic!("can we please crucify whoever made the stupid fuckass shitty const_eval it DOESNT FUCKING WORK!")
                         };
 
-                        let Some(ty) = fields.get(&a.child.val) else {
+                        let Some((ty, id)) = fields.get(&a.child.val) else {
                             return Err(ParseErr {
                                 hint: Some(format!("replace .{} with a different field", a.child.val)),
                                 ty: ParseErrType::NoSuchField(sym.name.val.clone(), a.child.val.clone()),
@@ -741,7 +742,7 @@ impl<'compiler> ITypeResolver<'compiler> {
                             });
                         };
 
-                        a.child.symbol = sym.internal_scope.borrow().resolve_symbol_id(&a.child.downgrade(), SymbolSpecies::Ident)?;
+                        a.child.symbol = *id;
                         a.ty = Some(ty.clone());
                         a.parent_ty = Some(Either::Right(symbol));
                         Ok((ty.clone(), flavour))
@@ -1168,7 +1169,6 @@ impl<'compiler> ITypeResolver<'compiler> {
                 }
             }
             Expr::AccessFnCall(a) => {
-
                 let mut args = Vec::with_capacity(a.args.len());
                 let mut components = Vec::with_capacity(a.args.len());
 
@@ -1219,7 +1219,7 @@ impl<'compiler> ITypeResolver<'compiler> {
                     symbol!((scope => fn_id) as Function, sym => {
                         if sym.params.len() != components.len() {
                             return Err(ParseErr {
-                                ty: ParseErrType::IllegalParamCount(a.ident.val.clone(), sym.params.len(), components.len()),
+                                ty: ParseErrType::IllegalParamCount("function", a.ident.val.clone(), sym.params.len(), components.len()),
                                 ctx: a.ident.tkn.clone(),
                                 hint: Some((sym.params.len() > components.len()).yn("consider adding the missing parameters", "consider removing trailing parameters").to_string()),
                             })
@@ -1231,7 +1231,7 @@ impl<'compiler> ITypeResolver<'compiler> {
                                 if param.ty != components[idx].0 {
                                     // TODO: same todo as like all the others in this file
                                     return Err(ParseErr {
-                                        ty: ParseErrType::MismatchedParam(a.ident.val.clone(), idx, param.ty.clone(), components[idx].0.clone()),
+                                        ty: ParseErrType::MismatchedParam("function", a.ident.val.clone(), idx, param.ty.clone(), components[idx].0.clone()),
                                         ctx: a.ident.tkn.clone(),
                                         hint: Some(format!("consider changing the type of the parameter to be {}", param.ty)),
                                     })
@@ -1304,8 +1304,157 @@ impl<'compiler> ITypeResolver<'compiler> {
 
                 Ok((Type::Primitive(to.clone()), ExprFlavour::Temp))
             }
-            // Expr::Construct(_) => {}
-            // Expr::Constructor(_) => {}
+            Expr::Construct(c) => {
+                let mut fields = Vec::with_capacity(c.fields.len());
+                let mut components = Vec::with_capacity(c.fields.len());
+
+                let mut exterminate = false;
+
+                for (mut arg, tkn) in c.fields.drain(..) {
+                    let (ty, _) = self.handle_expr(&mut arg.expr, scope)?;
+                    if matches!(ty, Type::Never) {
+                        exterminate = true;
+                        fields.push((arg, tkn));
+                        break;
+                    }
+
+                    components.push((ty, arg.name.clone()));
+                    fields.push((arg, tkn));
+                }
+
+                if exterminate {
+                    *expr = Expr::Block(BlockExpr {
+                        open_tkn: TokCtx::empty(),
+                        scope: scope.clone(),
+                        stmts: fields.into_iter().map(|(expr, _)| Stmt::Expr(ExprStmt { expr: *expr.expr, semi_tkn: expr.colon_tkn })).collect(),
+                        close_tkn: TokCtx::empty(),
+                        ty: Some(Type::Never),
+                    });
+                    return Ok((Type::Never, ExprFlavour::Lit));
+                }
+
+                c.fields = fields;
+
+                symbol!((scope => c.name.symbol) as mut Struct, sym => {
+                    let Some(fields) = sym.resolved_fields.as_ref() else {
+                        panic!("uhhhh this is not good please kill me");
+                    };
+
+                    let mut remaining_fields = fields.clone();
+                    let mut existing_fields = HashSet::with_capacity(remaining_fields.len());
+
+                    for (i, (ty, field)) in components.into_iter().enumerate() {
+                         if !existing_fields.insert(field.val.clone()) {
+                            return Err(ParseErr {
+                                hint: Some(format!("remove `{}: ...`", field.val)),
+                                ty: ParseErrType::DuplicateField(c.name.val.clone(), field.val),
+                                ctx: field.tkn.clone(),
+                            })
+                        }
+
+                        if let Some((expected_type, id)) = remaining_fields.remove(&field.val) {
+                            if expected_type != ty {
+                                return Err(ParseErr {
+                                    ty: ParseErrType::TypeError(expected_type, ty.clone()),
+                                    ctx: field.tkn.clone(),
+                                    hint: Some(format!("change type of `{}` to `{}`", field.val, ty)),
+                                })
+                            }
+
+                            c.fields[i].0.name.symbol = id;
+                        } else {
+                            return Err(ParseErr {
+                                hint: Some(format!("remove `{}: ...`", field.val)),
+                                ty: ParseErrType::NoSuchField(c.name.val.clone(), field.val),
+                                ctx: field.tkn.clone(),
+                            })
+                        }
+                    }
+
+                    if !remaining_fields.is_empty() {
+                        let remaining = remaining_fields.into_keys().collect::<Vec<_>>();
+                        return Err(ParseErr {
+                            ty: ParseErrType::MissingFields(c.name.val.clone(), remaining),
+                            ctx: c.brace2_tkn.clone(),
+                            hint: Some("try adding the missing fields to constructor".to_string()),
+                        })
+                    }
+                });
+
+                let ty = Type::StructRef(StructRef {
+                    sym: c.name.symbol,
+                    name_tkn: c.name.tkn.clone(),
+                    debug_name: c.name.val.clone(),
+                });
+
+                c.ty = Some(ty.clone());
+
+                Ok((ty, ExprFlavour::Temp))
+            }
+            Expr::Constructor(c) => {
+                let mut args = Vec::with_capacity(c.args.len());
+                let mut components = Vec::with_capacity(c.args.len());
+
+                let mut exterminate = false;
+
+                for (mut arg, tkn) in c.args.drain(..) {
+                    let (ty, _) = self.handle_expr(&mut arg, scope)?;
+                    if matches!(ty, Type::Never) {
+                        exterminate = true;
+                        args.push((arg, tkn));
+                        break;
+                    }
+
+                    components.push(ty);
+                    args.push((arg, tkn));
+                }
+
+                if exterminate {
+                    *expr = Expr::Block(BlockExpr {
+                        open_tkn: TokCtx::empty(),
+                        scope: scope.clone(),
+                        stmts: args.into_iter().map(|(expr, _)| Stmt::Expr(ExprStmt { expr, semi_tkn: TokCtx::empty() })).collect(),
+                        close_tkn: TokCtx::empty(),
+                        ty: Some(Type::Never),
+                    });
+                    return Ok((Type::Never, ExprFlavour::Lit));
+                }
+
+                c.args = args;
+
+                symbol!((scope => c.ident.symbol) as mut Struct, sym => {
+                    if components.len() != sym.fields.len() {
+                        return Err(ParseErr {
+                            ty: ParseErrType::IllegalParamCount("constructor", c.ident.val.clone(), sym.fields.len(), components.len()),
+                            ctx: c.ident.tkn.clone(),
+                            hint: None,
+                        })
+                    }
+                    let struct_scope = &sym.internal_scope;
+                    for (idx, param) in sym.fields.iter().enumerate() {
+                        symbol!((struct_scope => *param) as Field, param => {
+                            if param.ty != components[idx] {
+                                // TODO: same todo as like all the others in this file
+                                return Err(ParseErr {
+                                    ty: ParseErrType::MismatchedParam("constructor", c.ident.val.clone(), idx, param.ty.clone(), components[idx].clone()),
+                                    ctx: c.ident.tkn.clone(),
+                                    hint: Some(format!("consider changing the type of the parameter to be {}", param.ty)),
+                                })
+                            }
+                        })
+                    }
+                });
+
+                let ty = Type::StructRef(StructRef {
+                    sym: c.ident.symbol,
+                    name_tkn: c.ident.tkn.clone(),
+                    debug_name: c.ident.val.clone(),
+                });
+
+                c.ty = Some(ty.clone());
+
+                Ok((ty, ExprFlavour::Temp))
+            }
             Expr::Block(b) => {
                 if self.returned || self.loop_interrputed {
                     return Ok((Type::Never, ExprFlavour::Const));

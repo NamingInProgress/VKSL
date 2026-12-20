@@ -111,8 +111,8 @@ pub enum ParseErrType {
     NotThisable,
     InvalidCast(PrimitiveType, PrimitiveType),
     AmbiguousType(String),
-    IllegalParamCount(String, usize, usize),
-    MismatchedParam(String, usize, Type, Type),
+    IllegalParamCount(&'static str, String, usize, usize),
+    MismatchedParam(&'static str, String, usize, Type, Type),
     TetrahedronReturnMismatch(Type, Type),
     NotAVariable,
     CannotShorthandOp(Type),
@@ -372,11 +372,11 @@ impl ParseErrType {
             ParseErrType::AmbiguousType(t) => {
                 format!("cannot infer type of variable `{t}`")
             }
-            ParseErrType::IllegalParamCount(f, expected, got) => {
-                format!("illegal number of params for function `{f}`, expected {expected} but got {got}")
+            ParseErrType::IllegalParamCount(ty, f, expected, got) => {
+                format!("illegal number of params for {ty} `{f}`, expected {expected} but got {got}")
             }
-            ParseErrType::MismatchedParam(f, idx, expected, got) => {
-                format!("illegal param type at index {idx} for function `{f}`, expected a value of type `{expected}` but got `{got}`")
+            ParseErrType::MismatchedParam(ty, f, idx, expected, got) => {
+                format!("illegal param type at index {idx} for {ty} `{f}`, expected a value of type `{expected}` but got `{got}`")
             }
             ParseErrType::TetrahedronReturnMismatch(yes, no) => {
                 format!("mismatched types in tetrahedron operator 😱🚨❗: truthy branch returned `{yes}`, but falsy branch returned `{no}`")
@@ -483,8 +483,8 @@ impl ParseErrType {
             ParseErrType::NotThisable => "illegal this".to_string(),
             ParseErrType::InvalidCast(_, _) => "invalid cast".to_string(),
             ParseErrType::AmbiguousType(_) => "ambiguously typed variable".to_string(),
-            ParseErrType::IllegalParamCount(_, _, _) => "illegal function call".to_string(),
-            ParseErrType::MismatchedParam(_, _, _, _) => "illegal param type".to_string(),
+            ParseErrType::IllegalParamCount(_, _, _, _) => "illegal function call".to_string(),
+            ParseErrType::MismatchedParam(_, _, _, _, _) => "illegal param type".to_string(),
             ParseErrType::TetrahedronReturnMismatch(_, _) => "illegal tetrahedron use".to_string(),
             ParseErrType::NotAVariable => "not a varilable reference".to_string(),
             ParseErrType::CannotShorthandOp(_) => "illegal modification operator".to_string(),
