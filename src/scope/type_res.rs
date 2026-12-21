@@ -1,17 +1,17 @@
-use std::collections::HashSet;
-use itertools::{Either, Itertools};
-use mvutils::utils::TetrahedronOp;
-use crate::parser::ast::{PrimitiveType, TupleType};
+use crate::compiler::VkslCompiler;
+use crate::parser::ast::{PrimitivePrimitiveType, PrimitiveType};
 use crate::parser::err::{ParseErr, ParseErrType};
-use crate::scope::{SharedScope, SwizzlePart, SymbolId, SymbolSpecies};
-use crate::scope::ast::{Ast, Literal};
-use crate::scope::ast::expr::{BinExpr, BlockExpr, Expr, LitExpr, UnaryExpr};
+use crate::scope::ast::expr::{BinExpr, BlockExpr, Expr, UnaryExpr};
 use crate::scope::ast::stmt::{ExprStmt, MethodDeclStmt, Stmt};
 use crate::scope::ast::ty::{ArrayType, StructRef, TupleDef, Type};
+use crate::scope::ast::Ast;
+use crate::scope::{SharedScope, SwizzlePart, SymbolId, SymbolSpecies};
 use crate::token::{Operator, TokCtx};
 use crate::{parser, symbol};
-use crate::compiler::VkslCompiler;
-use crate::scope::builtins::BuiltinFn;
+use itertools::{Either, Itertools};
+use mvutils::utils::TetrahedronOp;
+use std::collections::HashSet;
+use std::hint::unreachable_unchecked;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum ExprFlavour {
@@ -1690,61 +1690,285 @@ impl<'compiler> ITypeResolver<'compiler> {
             expr.ty = Some(lhs_ty);
             return Ok((Type::Never, lhs_flavour));
         }
-        let (rhs_ty, rhs_flavour) = self.handle_expr(&mut expr.rhs, scope)?;
+        let (mut rhs_ty, rhs_flavour) = self.handle_expr(&mut expr.rhs, scope)?;
         if matches!(rhs_ty, Type::Never) {
-            expr.ty = Some(rhs_ty);
-            return Ok((Type::Never, rhs_flavour));
+            if matches!(expr.op, Operator::And | Operator::Or) {
+                rhs_ty = PrimitiveType::Bool.into();
+            } else {
+                expr.ty = Some(rhs_ty);
+                return Ok((Type::Never, rhs_flavour));
+            }
         }
 
-        expr.ty = Some(lhs_ty.clone());
-
-        macro_rules! check_primitives_both_eq {
-            (
-                $lhs_ty:ident,
-                $rhs_ty:ident,
-                $ctx:expr,
-                $inner_hint:literal,
-                $hint:literal,
-                ($($t:ident),*)
-            ) => {{
-                // matches_prim!($lhs_ty)
-                let l = check_primitives!($lhs_ty, $ctx, "Try using a boolean type", (Bool, BVec2, BVec3, BVec4))?;
-                let r = check_primitives!($rhs_ty, $ctx, "Try using a boolean type", (Bool, BVec2, BVec3, BVec4))?;
-
-                if l != r {
-                    return Err(ParseErr {
-                        ty: ParseErrType::InvalidBinaryOperationForTypes(l, r, expr.op),
-                        ctx: $ctx,
-                        hint: Some("Try replacing one with the correct type".to_string())
-                    })
+        if matches!(expr.op, Operator::EqEq | Operator::Neq) {
+            let (lhs_ty, rhs_ty) = match (lhs_ty, rhs_ty) {
+                (Type::Primitive(mut lhs_ty), Type::Primitive(mut rhs_ty)) => {
+                    let (lhs, rhs) = PrimitiveType::try_cast(lhs_ty.ty, rhs_ty.ty).map_err(|t| ParseErr {
+                        ty: t,
+                        ctx: expr.op_tkn.clone(),
+                        hint: Some("try using types that can be implicitly cast".to_string())
+                    })?;
+                    lhs_ty.ty = lhs;
+                    rhs_ty.ty = rhs;
+                    (Type::Primitive(lhs_ty), Type::Primitive(rhs_ty))
                 }
-            }};
+                a => a,
+            };
+            return if lhs_ty == rhs_ty {
+                Ok((PrimitiveType::Bool.into(), ExprFlavour::Temp))
+            } else {
+                Err(ParseErr {
+                    ty: ParseErrType::InvalidBinaryOperationForTypes(lhs_ty, rhs_ty, expr.op),
+                    hint: Some("Cannot compare two values not of the same type".to_string()),
+                    ctx: expr.op_tkn.clone(),
+                })
+            }
+        } else if expr.op == Operator::Merge {
+            return if let Type::Tuple(mut lhs) = lhs_ty {
+                if let Type::Tuple(mut rhs) = rhs_ty {
+                    lhs.types.append(&mut rhs.types);
+                    let ty = Type::Tuple(lhs);
+                    expr.ty = Some(ty.clone());
+                    Ok((ty, ExprFlavour::Temp))
+                } else {
+                    lhs.types.push((rhs_ty, None));
+                    let ty = Type::Tuple(lhs);
+                    expr.ty = Some(ty.clone());
+                    Ok((ty, ExprFlavour::Temp))
+                }
+            } else if let Type::Tuple(mut rhs) = rhs_ty {
+                rhs.types.insert(0, (lhs_ty, None));
+                let ty = Type::Tuple(rhs);
+                expr.ty = Some(ty.clone());
+                Ok((ty, ExprFlavour::Temp))
+            } else {
+                if let Some(res) = {
+                    let (lhs, rhs) = Type::try_cast(lhs_ty.clone(), rhs_ty.clone()).map_err(|t| ParseErr {
+                        ty: t,
+                        ctx: expr.op_tkn.clone(),
+                        hint: Some("try using types that can be implicitly cast".to_string())
+                    })?;
+
+                    let (Type::Primitive(lhs), Type::Primitive(rhs)) = (lhs, rhs) else { unreachable!() };
+
+                    if let (Some(lhs_size), Some(rhs_size)) = (lhs.ty.single_vec_size(), rhs.ty.single_vec_size()) {
+                        let resolved_size = lhs_size + rhs_size;
+
+                        // TODO: error message
+                        if resolved_size > 4 {
+                            return Err(ParseErr {
+                                ty: ParseErrType::MergeOutOfBounds,
+                                ctx: expr.op_tkn.clone(),
+                                hint: Some("max size for vector types is 4, if you intended to make a tuple, make it explicit by merging with an empty tuple first: `() <- a <- b`".to_string()),
+                            });
+                        }
+
+                        macro_rules! merge {
+                        (
+                            $(($prim:ident => ($t2:ident, $t3:ident, $t4:ident))),*
+                        ) => {
+                            match lhs.ty.primitive_ty() {
+                                $(PrimitivePrimitiveType::$prim => match resolved_size {
+                                    2 => PrimitiveType::$t2,
+                                    3 => PrimitiveType::$t3,
+                                    4 => PrimitiveType::$t4,
+                                    _ => unsafe { unreachable_unchecked() }
+                                }),*
+                            }
+                        };
+                    }
+
+                        let ty: Type = merge!(
+                        (F32 => (Vec2, Vec3, Vec4)),
+                        (F64 => (DVec2, DVec3, DVec4)),
+                        (Int => (IVec2, IVec3, IVec4)),
+                        (UInt => (UVec2, UVec3, UVec4)),
+                        (Bool => (BVec2, BVec3, BVec4))
+                    ).into();
+
+                        expr.ty = Some(ty.clone());
+
+                        Some((ty, ExprFlavour::Temp))
+                    } else {
+                        None
+                        // begone
+                        // return Err(ParseErr {
+                        //     ty: ParseErrType::InvalidBinaryOperationForTypes(lhs.ty.into(), rhs.ty.into(), expr.op),
+                        //     ctx: expr.op_tkn.clone(),
+                        //     hint: Some("the merge operator can only be applied to tuples and scalar/vector types".to_string()),
+                        // });
+                    }
+                } {
+                    Ok(res)
+                } else {
+                    Ok((Type::Tuple(TupleDef {
+                        paren1_tok: TokCtx::empty(),
+                        types: vec![
+                            (lhs_ty, None),
+                            (rhs_ty, None)
+                        ],
+                        paren2_tok: TokCtx::empty(),
+                    }), ExprFlavour::Temp))
+                }
+            }
         }
 
-        match &expr.op {
-            Operator::And | Operator::Or => {
-                check_primitives_both_eq!(lhs_ty, rhs_ty, expr.op_tkn.clone(), "Try using a boolean type", "Try replacing one with a boolean type",
-                    (Bool, BVec2, BVec3, BVec4))
+        let (lhs, rhs) = match (lhs_ty, rhs_ty) {
+            (Type::Primitive(lhs), Type::Primitive(rhs)) => (lhs.ty, rhs.ty),
+            (lhs_ty, rhs_ty) => {
+                return Err(ParseErr {
+                    ty: ParseErrType::InvalidBinaryOperationForTypes(lhs_ty, rhs_ty, expr.op),
+                    hint: Some("Binary operators cannot function on non primitive types".to_string()),
+                    ctx: expr.op_tkn.clone(),
+                })
             }
+        };
 
-            Operator::BitAnd | Operator::BitOr | Operator::BitXor => {
-                check_primitives_both_eq!(lhs_ty, rhs_ty, expr.op_tkn.clone(), "Try using an int or uint type", "Try replacing one with a int or uint type",
-                    (IntLit, UIntLit, IVec2, UVec2, IVec3, UVec3, IVec4, UVec4))
-            }
+        let op = expr.op;
 
-            Operator::Greater | Operator::GreaterEq | Operator::Less | Operator::LessEq => {
-                let (lty, rty) = Type::try_cast(lhs_ty, rhs_ty).map_err(|t| ParseErr {
+        macro_rules! casted {
+            () => {
+                PrimitiveType::try_cast(lhs, rhs).map_err(|t| ParseErr {
                     ty: t,
                     ctx: expr.op_tkn.clone(),
                     hint: Some("try using types that can be implicitly cast".to_string())
-                })?;
-                check_primitives_both_eq!(lty, rty, expr.op_tkn.clone(), "Try using an int, uint, f32 or f64 type", "Try replacing one with a int, uint, f32 or f64 type",
-                    (IntLit, UIntLit, FloatLit, DoubleLit))
-            }
-            _ => {}
+                })?
+            };
         }
 
-        todo!()
+        // TODO: error message?
+        macro_rules! require_exact {
+            ($lhs:ident, $rhs:ident, ($($ty:ident),*)) => {
+                match ($lhs, $rhs) {
+                    $(
+                        (PrimitiveType::$ty, PrimitiveType::$ty) => {
+                            expr.ty = Some(PrimitiveType::$ty.into());
+                            Ok((PrimitiveType::$ty.into(), ExprFlavour::Temp))
+                        }
+                    )*
+                    _ => {
+                        Err(ParseErr {
+                            ty: ParseErrType::InvalidBinaryOperationForTypes($lhs.into(), $rhs.into(), op),
+                            hint: Some(format!("Try removing the {op} operator or changing the types of the operands")),
+                            ctx: expr.op_tkn.clone(),
+                        })
+                    }
+                }
+            };
+
+            ($lhs:ident, $rhs:ident, ($($ty:ident),*) => $ret:ident) => {
+                match ($lhs, $rhs) {
+                    $(
+                        (PrimitiveType::$ty, PrimitiveType::$ty) => {
+                            expr.ty = Some(PrimitiveType::$ret.into());
+                            Ok((PrimitiveType::$ret.into(), ExprFlavour::Temp))
+                        }
+                    )*
+                    _ => {
+                        Err(ParseErr {
+                            ty: ParseErrType::InvalidBinaryOperationForTypes($lhs.into(), $rhs.into(), op),
+                            hint: Some(format!("Try removing the {op} operator or changing the types of the operands")),
+                            ctx: expr.op_tkn.clone(),
+                        })
+                    }
+                }
+            };
+        }
+
+        macro_rules! shift {
+            (
+                ($ga:ident, $gb:ident),
+                ($($ts:ident),*),
+                ($($tma:ident),*),
+                ($($tmb:ident => ($($tm:ident),*)),*)
+            ) => {
+                shift!(
+                    @construct
+                    ($($ts => ($ga, $gb)),*),
+                    ($($tma => ($ga, $gb)),*),
+                    ($($tmb => ($($tm),*)),*)
+                )
+            };
+
+            (
+                @construct
+                ($($ts:ident => ($($tsa:ident),*)),*),
+                ($($tma:ident => ($($tsb:ident),*)),*),
+                ($($tmb:ident => ($($tm:ident),*)),*)
+            ) => {
+                shift!(
+                    @build
+                    ( $($( ($ts, $tsa) ),*),* ),
+                    ( $($( ($tma, $tsb) ),*),* ),
+                    ( $($( ($tmb, $tm) ),*),* )
+                )
+            };
+
+            (
+                @build
+                ($(($ts:ident, $tsa:ident)),*),
+                ($(($tma:ident, $tsb:ident)),*),
+                ($(($tmb:ident, $tm:ident)),*)
+            ) => {
+                match (lhs, rhs) {
+                    $(
+                        (PrimitiveType::$ts, PrimitiveType::$tsa) => Ok((PrimitiveType::$ts.into(), ExprFlavour::Temp)),
+                    )*
+
+                    $(
+                        (PrimitiveType::$tma, PrimitiveType::$tsb) => Ok((PrimitiveType::$tma.into(), ExprFlavour::Temp)),
+                    )*
+
+                    $(
+                        (PrimitiveType::$tmb, PrimitiveType::$tm) => Ok((PrimitiveType::$tmb.into(), ExprFlavour::Temp)),
+                    )*
+
+                    (a, b) => {
+                        Err(ParseErr {
+                            ty: ParseErrType::InvalidBinaryOperationForTypes(a.into(), b.into(), op),
+                            hint: Some(format!("Try removing the {op} operator or changing the types of the operands")),
+                            ctx: expr.op_tkn.clone(),
+                        })
+                    }
+                }
+            };
+        }
+
+        match &expr.op {
+            Operator::And | Operator::Or => require_exact!(lhs, rhs, (Bool, BVec2, BVec3, BVec4)),
+
+            Operator::BitAnd | Operator::BitOr | Operator::BitXor => require_exact!(lhs, rhs, (Int, UInt, IVec2, UVec2, IVec3, UVec3, IVec4, UVec4)),
+
+            Operator::Greater | Operator::GreaterEq | Operator::Less | Operator::LessEq => {
+                let (lhs, rhs) = casted!();
+                require_exact!(lhs, rhs, (Int, UInt, F32, F64))
+            }
+
+            Operator::Plus => {todo!()}
+            Operator::Minus => {todo!()}
+            Operator::Mul => {todo!()}
+            Operator::Div => {todo!()}
+            Operator::Modulo => {todo!()}
+
+            Operator::Lsh | Operator::Rsh | Operator::LogicalRsh => shift!(
+                (Int, UInt),
+                (Int, UInt),
+                (IVec2, UVec2, IVec3, UVec3, IVec4, UVec4),
+                (
+                    IVec2 => (IVec2, UVec2),
+                    UVec2 => (IVec2, UVec2),
+                    IVec3 => (IVec3, UVec3),
+                    UVec3 => (IVec3, UVec3),
+                    IVec4 => (IVec4, UVec4),
+                    UVec4 => (IVec4, UVec4)
+                )
+            ),
+
+            // basically im a retard and forgot these can take complex types so now i have to do them way above before i like filter out for primitives
+            Operator::Merge | Operator::EqEq | Operator::Neq => unreachable!(),
+
+            op => unreachable!("parser generated binop for {}", op),
+        }
     }
 
 

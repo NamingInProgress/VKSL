@@ -77,6 +77,8 @@ struct A {
     a: int;
 }
 
+const TEST_MAT: mat4 = mat4(vec4(1));
+
 fn b() {
     let a' = A(1);
 
@@ -90,9 +92,14 @@ fn b() {
 
     let myint: vec4;
 
+    let a: vec2 = (1.0) <- 1.0;
+    let b: (f32) = 1.0 |> ();
+
+    let c: (vec4 mat4) = test <- TEST_MAT;
+
     if (true) {
         if (false) {
-            myint = test;
+            myint = (1 <- 2 <- 3 -> 4) as vec4;
         } else {
             myint = test;
         }

@@ -92,6 +92,7 @@ impl Type {
         }
     }
 
+    // TODO: this is only called from merge type eval, abuse this fact to allow for example ivec -> vec upcast
     pub fn try_cast(left: Type, right: Type) -> Result<(Type, Type), ParseErrType> {
         let (l, r);
         if let (Type::Primitive(ll), Type::Primitive(rr)) = (&left, &right) {
@@ -120,13 +121,13 @@ impl Type {
 
         // Statistically even less probable
         match (&l.ty, r_ppt) {
-            (PrimitiveType::Int, PrimitivePrimitiveType::F32) => return Ok((right, Type::Primitive(PrimitiveRef { ty: PrimitiveType::F32, tkn: l.tkn.clone() }))),
-            (PrimitiveType::UInt, PrimitivePrimitiveType::F32) => return Ok((right, Type::Primitive(PrimitiveRef { ty: PrimitiveType::F32, tkn: l.tkn.clone() }))),
-            (PrimitiveType::F32, PrimitivePrimitiveType::F64) => return Ok((right, Type::Primitive(PrimitiveRef { ty: PrimitiveType::F64, tkn: l.tkn.clone() }))),
+            (PrimitiveType::Int, PrimitivePrimitiveType::F32) => return Ok((Type::Primitive(PrimitiveRef { ty: PrimitiveType::F32, tkn: l.tkn.clone() }), right)),
+            (PrimitiveType::UInt, PrimitivePrimitiveType::F32) => return Ok((Type::Primitive(PrimitiveRef { ty: PrimitiveType::F32, tkn: l.tkn.clone() }), right)),
+            (PrimitiveType::F32, PrimitivePrimitiveType::F64) => return Ok((Type::Primitive(PrimitiveRef { ty: PrimitiveType::F64, tkn: l.tkn.clone() }), right)),
 
             // Statistically less probable
-            (PrimitiveType::Int, PrimitivePrimitiveType::F64) => return Ok((right, Type::Primitive(PrimitiveRef { ty: PrimitiveType::F64, tkn: l.tkn.clone() }))),
-            (PrimitiveType::UInt, PrimitivePrimitiveType::F64) => return Ok((right, Type::Primitive(PrimitiveRef { ty: PrimitiveType::F64, tkn: l.tkn.clone() }))),
+            (PrimitiveType::Int, PrimitivePrimitiveType::F64) => return Ok((Type::Primitive(PrimitiveRef { ty: PrimitiveType::F64, tkn: l.tkn.clone() }), right)),
+            (PrimitiveType::UInt, PrimitivePrimitiveType::F64) => return Ok((Type::Primitive(PrimitiveRef { ty: PrimitiveType::F64, tkn: l.tkn.clone() }), right)),
             _ => {}
         }
 

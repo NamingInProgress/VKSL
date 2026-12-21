@@ -7,6 +7,8 @@ use itertools::Itertools;
 use mvutils_proc_macro::TryFromString;
 use std::fmt;
 use std::fmt::{Display, Formatter};
+use crate::parser::err::ParseErrType;
+use crate::scope::ast::ty::PrimitiveRef;
 
 #[derive(Clone, Debug)]
 pub enum Type {
@@ -474,6 +476,39 @@ impl PrimitiveType {
 
             _ => unreachable!()
         }
+    }
+    
+    pub fn try_cast(l: PrimitiveType, r: PrimitiveType) -> Result<(PrimitiveType, PrimitiveType), ParseErrType> {
+        let (l_ppt, r_ppt) = (l.primitive_ty(), r.primitive_ty());
+
+        if l_ppt == r_ppt {
+            return Ok((l, r));
+        }
+
+        match (r, l_ppt) {
+            (PrimitiveType::Int, PrimitivePrimitiveType::F32) => return Ok((l, PrimitiveType::F32)),
+            (PrimitiveType::UInt, PrimitivePrimitiveType::F32) => return Ok((l, PrimitiveType::F32)),
+            (PrimitiveType::F32, PrimitivePrimitiveType::F64) => return Ok((l, PrimitiveType::F64)),
+
+            // Statistically less probable
+            (PrimitiveType::Int, PrimitivePrimitiveType::F64) => return Ok((l, PrimitiveType::F64)),
+            (PrimitiveType::UInt, PrimitivePrimitiveType::F64) => return Ok((l, PrimitiveType::F64)),
+            _ => {}
+        }
+
+        // Statistically even less probable
+        match (l, r_ppt) {
+            (PrimitiveType::Int, PrimitivePrimitiveType::F32) => return Ok((PrimitiveType::F32, r)),
+            (PrimitiveType::UInt, PrimitivePrimitiveType::F32) => return Ok((PrimitiveType::F32, r)),
+            (PrimitiveType::F32, PrimitivePrimitiveType::F64) => return Ok((PrimitiveType::F64, r)),
+
+            // Statistically less probable
+            (PrimitiveType::Int, PrimitivePrimitiveType::F64) => return Ok((PrimitiveType::F64, r)),
+            (PrimitiveType::UInt, PrimitivePrimitiveType::F64) => return Ok((PrimitiveType::F64, r)),
+            _ => {}
+        }
+
+        Err(ParseErrType::InvalidImplicitCast(l.into(), r.into()))
     }
 }
 

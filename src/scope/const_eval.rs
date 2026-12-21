@@ -1290,6 +1290,34 @@ impl<'compiler> ConstEval<'compiler> {
             };
         }
 
+        macro_rules! matrix_scalar {
+            (
+                $lhs:ident $op:tt $rhs:ident,
+                ($($scalar:ident),* $(,)?),
+                ($($mat:ident),* $(,)?)
+            ) => {
+                {
+                    let (l, r) = Literal::try_cast($lhs, $rhs).map_err(|t| ParseErr {
+                        ty: t,
+                        hint: Some("Try using types that can be implicitly cast".to_string()),
+                        ctx: ctx.clone()
+                    })?;
+
+                    match (l, r) {
+                        $(
+                            (Literal::$mat(a), Literal::$scalar(b)) => Some(Ok(Literal::$mat(a.map(|row| row.map(|c| b $op c))))),
+                        )*
+
+                        $(
+                            (Literal::$scalar(b), Literal::$mat(a)) => Some(Ok(Literal::$mat(a.map(|row| row.map(|c| b $op c))))),
+                        )*
+                        _ => None
+                    }
+                }
+            };
+        }
+
+        // TODO: check all branches for every implicit cast being covered
         match op {
             Operator::And => {
                 let lit = single_type_binop!("&&", (BoolLit), (BVec2, BVec3, BVec4), (), (a, b) => a && b)?;
@@ -1309,7 +1337,7 @@ impl<'compiler> ConstEval<'compiler> {
             }
 
             Operator::BitOr => {
-                let lit = single_type_binop!("|", (IntLit, UIntLit), (IVec2, UVec2, IVec3, UVec3, IVec4, UVec4), (), (a, b) => a | b)?;
+                let lit = single_type_binop!("|", (IntLit, UIntLit, BoolLit), (IVec2, UVec2, BVec2, IVec3, UVec3, BVec3, IVec4, UVec4, BVec4), (), (a, b) => a | b)?;
                 Ok(LitExpr {
                     ty: Some(lit.ty()),
                     lit,
@@ -1317,7 +1345,7 @@ impl<'compiler> ConstEval<'compiler> {
                 })
             }
             Operator::BitAnd => {
-                let lit = single_type_binop!("&", (IntLit, UIntLit), (IVec2, UVec2, IVec3, UVec3, IVec4, UVec4), (), (a, b) => a & b)?;
+                let lit = single_type_binop!("&", (IntLit, UIntLit, BoolLit), (IVec2, UVec2, BVec2, IVec3, UVec3, BVec3, IVec4, UVec4, BVec4), (), (a, b) => a & b)?;
                 Ok(LitExpr {
                     ty: Some(lit.ty()),
                     lit,
@@ -1325,7 +1353,7 @@ impl<'compiler> ConstEval<'compiler> {
                 })
             }
             Operator::BitXor => {
-                let lit = single_type_binop!("^", (IntLit, UIntLit), (IVec2, UVec2, IVec3, UVec3, IVec4, UVec4), (), (a, b) => a ^ b)?;
+                let lit = single_type_binop!("^", (IntLit, UIntLit, BoolLit), (IVec2, UVec2, BVec2, IVec3, UVec3, BVec3, IVec4, UVec4, BVec4), (), (a, b) => a ^ b)?;
                 Ok(LitExpr {
                     ty: Some(lit.ty()),
                     lit,
@@ -1348,6 +1376,28 @@ impl<'compiler> ConstEval<'compiler> {
                         lit,
                         lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
                     })
+                } else if !lhs.lit.is_matrix() || !rhs.lit.is_matrix() {
+                    let lhs_lit = lhs.lit;
+                    let rhs_lit = rhs.lit;
+                    let lhs_ty = lhs_lit.ty();
+                    let rhs_ty = rhs_lit.ty();
+                    return if let Some(lit) = matrix_scalar!(lhs_lit + rhs_lit,
+                        (FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit),
+                        (Mat2, DMat2, Mat3, DMat3, Mat4, DMat4, Mat2x3, DMat2x3, Mat2x4, DMat2x4, Mat3x2, DMat3x2, Mat3x4, DMat3x4, Mat4x2, DMat4x2, Mat4x3, DMat4x3)
+                    ) {
+                        let lit = lit?;
+                        Ok(LitExpr {
+                            ty: Some(lit.ty()),
+                            lit,
+                            lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+                        })
+                    } else {
+                        Err(ParseErr {
+                            ty: ParseErrType::InvalidBinaryOperationForTypes(lhs_ty, rhs_ty, op),
+                            hint: Some(format!("Try using valid types for the `{op}` operator")),
+                            ctx,
+                        })
+                    };
                 }
 
                 let lit = matrix_add_sub!(
@@ -1398,6 +1448,28 @@ impl<'compiler> ConstEval<'compiler> {
                         lit,
                         lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
                     })
+                } else if !lhs.lit.is_matrix() || !rhs.lit.is_matrix() {
+                    let lhs_lit = lhs.lit;
+                    let rhs_lit = rhs.lit;
+                    let lhs_ty = lhs_lit.ty();
+                    let rhs_ty = rhs_lit.ty();
+                    return if let Some(lit) = matrix_scalar!(lhs_lit - rhs_lit,
+                        (FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit),
+                        (Mat2, DMat2, Mat3, DMat3, Mat4, DMat4, Mat2x3, DMat2x3, Mat2x4, DMat2x4, Mat3x2, DMat3x2, Mat3x4, DMat3x4, Mat4x2, DMat4x2, Mat4x3, DMat4x3)
+                    ) {
+                        let lit = lit?;
+                        Ok(LitExpr {
+                            ty: Some(lit.ty()),
+                            lit,
+                            lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+                        })
+                    } else {
+                        Err(ParseErr {
+                            ty: ParseErrType::InvalidBinaryOperationForTypes(lhs_ty, rhs_ty, op),
+                            hint: Some(format!("Try using valid types for the `{op}` operator")),
+                            ctx,
+                        })
+                    };
                 }
 
                 let lit = matrix_add_sub!(
@@ -1451,32 +1523,6 @@ impl<'compiler> ConstEval<'compiler> {
 
                 let lhs_ty = lhs.lit.ty();
                 let rhs_ty = rhs.lit.ty();
-
-                macro_rules! matrix_scalar_multiplication {
-                    (
-                        $lhs:ident, $rhs:ident,
-                        ($($scalar:ident),* $(,)?),
-                        ($($mat:ident),* $(,)?)
-                    ) => {{
-                        let (l, r) = Literal::try_cast($lhs, $rhs)
-                            .map_err(|t| ParseErr {
-                                ty: t,
-                                hint: Some("Try using types that can be implicitly cast".to_string()),
-                                ctx: ctx.clone()
-                            })?;
-
-                        match (l, r) {
-                            $(
-                                (Literal::$mat(a), Literal::$scalar(b)) => Some(Ok(Literal::$mat(a.map(|row| row.map(|c| b * c))))),
-                            )*
-
-                            $(
-                                (Literal::$scalar(b), Literal::$mat(a)) => Some(Ok(Literal::$mat(a.map(|row| row.map(|c| b * c))))),
-                            )*
-                            _ => None
-                        }
-                    }};
-                }
 
                 macro_rules! matrix_matrix_multiplication {
                     (
@@ -1562,7 +1608,7 @@ impl<'compiler> ConstEval<'compiler> {
                         (Mat2x3, Vec2, 3, 2, Vec3);
 
 
-                        (lhs, rhs) => {matrix_scalar_multiplication!(lhs, rhs,
+                        (lhs, rhs) => {matrix_scalar!(lhs * rhs,
                             (FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit),
                             (Mat2, DMat2, Mat3, DMat3, Mat4, DMat4, Mat2x3, DMat2x3, Mat2x4, DMat2x4, Mat3x2, DMat3x2, Mat3x4, DMat3x4, Mat4x2, DMat4x2, Mat4x3, DMat4x3)
                         )}
@@ -1599,6 +1645,28 @@ impl<'compiler> ConstEval<'compiler> {
                         lit,
                         lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
                     })
+                } else if !lhs.lit.is_matrix() || !rhs.lit.is_matrix() {
+                    let lhs_lit = lhs.lit;
+                    let rhs_lit = rhs.lit;
+                    let lhs_ty = lhs_lit.ty();
+                    let rhs_ty = rhs_lit.ty();
+                    return if let Some(lit) = matrix_scalar!(lhs_lit / rhs_lit,
+                        (FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit),
+                        (Mat2, DMat2, Mat3, DMat3, Mat4, DMat4, Mat2x3, DMat2x3, Mat2x4, DMat2x4, Mat3x2, DMat3x2, Mat3x4, DMat3x4, Mat4x2, DMat4x2, Mat4x3, DMat4x3)
+                    ) {
+                        let lit = lit?;
+                        Ok(LitExpr {
+                            ty: Some(lit.ty()),
+                            lit,
+                            lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+                        })
+                    } else {
+                        Err(ParseErr {
+                            ty: ParseErrType::InvalidBinaryOperationForTypes(lhs_ty, rhs_ty, op),
+                            hint: Some(format!("Try using valid types for the `{op}` operator")),
+                            ctx,
+                        })
+                    };
                 }
 
                 Err(ParseErr {
@@ -1622,6 +1690,28 @@ impl<'compiler> ConstEval<'compiler> {
                         lit,
                         lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
                     })
+                } else if !lhs.lit.is_matrix() || !rhs.lit.is_matrix() {
+                    let lhs_lit = lhs.lit;
+                    let rhs_lit = rhs.lit;
+                    let lhs_ty = lhs_lit.ty();
+                    let rhs_ty = rhs_lit.ty();
+                    return if let Some(lit) = matrix_scalar!(lhs_lit % rhs_lit,
+                        (FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit),
+                        (Mat2, DMat2, Mat3, DMat3, Mat4, DMat4, Mat2x3, DMat2x3, Mat2x4, DMat2x4, Mat3x2, DMat3x2, Mat3x4, DMat3x4, Mat4x2, DMat4x2, Mat4x3, DMat4x3)
+                    ) {
+                        let lit = lit?;
+                        Ok(LitExpr {
+                            ty: Some(lit.ty()),
+                            lit,
+                            lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+                        })
+                    } else {
+                        Err(ParseErr {
+                            ty: ParseErrType::InvalidBinaryOperationForTypes(lhs_ty, rhs_ty, op),
+                            hint: Some(format!("Try using valid types for the `{op}` operator")),
+                            ctx,
+                        })
+                    };
                 }
 
                 Err(ParseErr {
@@ -1768,6 +1858,7 @@ impl<'compiler> ConstEval<'compiler> {
                 })
             }
 
+            // TODO: legit jiust rewrite altoegther
             Operator::Merge => {
                 if let Literal::TupleLit {
                     mut items, ty
@@ -1843,7 +1934,7 @@ impl<'compiler> ConstEval<'compiler> {
                     let err = ParseErr {
                         ty: ParseErrType::InvalidBinaryOperationForTypes(lhs.lit.ty(), rhs.lit.ty(), Operator::Merge),
                         ctx: ctx.clone(),
-                        hint: Some("the `->` operator can only be applied to tuples and scalar/vector types".to_string()),
+                        hint: Some("the merge operator can only be applied to tuples and scalar/vector types".to_string()),
                     };
 
                     let lhs_size = lhs.lit.single_vec_size().ok_or(err.clone())?;

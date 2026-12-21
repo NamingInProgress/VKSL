@@ -279,9 +279,9 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "mvutils"
-version = "1.7.1"
+version = "1.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09a037c0861e8befa23788a8614d51622fbf9174c5d225c1c2e44d27d0242ad7"
+checksum = "1fcc83df19f0e8f197bd3397bd15bf1d7ace366a4a2fd186dd6bc688d20f601a"
 dependencies = [
  "abi_stable",
  "bytebuffer",

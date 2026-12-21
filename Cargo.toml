@@ -13,7 +13,7 @@ debug = false
 [dependencies]
 itertools = "0.15.0"
 mvutils-proc-macro = "1.1.7"
-mvutils = "1.7.1"
+mvutils = "1.7.2"
 enum_dispatch = "0.3.13"
 rand = "0.10.2"
 num-traits = "0.2.19"

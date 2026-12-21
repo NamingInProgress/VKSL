@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use mvutils::utils::TetrahedronOp;
+use crate::compiler::VERSION;
 
 #[derive(Debug, Copy, Clone)]
 pub enum WarningType {
@@ -131,6 +132,9 @@ impl VkslCompilerOptions {
         };
 
         while let Some(arg) = args.next() {
+            if arg == "--version" || arg == "-v" {
+                println!("VKSL compiler v{}", VERSION)
+            }
 
             if arg.len() >= 2 && &arg[..1] == "-" {
                 match &arg[1..2] {

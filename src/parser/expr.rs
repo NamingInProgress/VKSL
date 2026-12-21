@@ -187,18 +187,16 @@ impl<I: Iterator<Item = char>> Parser<I> {
                 let mut args = self.parse_punctuated(T![,], T![')'], true, Self::parse_expr).try_collect()?;
                 let close_tkn = self.expect_next(Te![')'])?.ctx;
 
-                Expr::Tuple(TupleExpr {
-                    open_tkn: next.ctx,
-                    args,
-                    close_tkn,
-                })
-
-                // maybe will come back
-                // if args.len() == 1 && args[0].1.is_none()  {
-                //     args.pop().expect("vec has exactly 1 element").0
-                // } else {
-                //
-                // }
+                // did actually come back!
+                if args.len() == 1 && args[0].1.is_none()  {
+                    args.pop().expect("vec has exactly 1 element").0
+                } else {
+                    Expr::Tuple(TupleExpr {
+                        open_tkn: next.ctx,
+                        args,
+                        close_tkn,
+                    })
+                }
             }
             TokenType::LBracket => {
                 let args = self.parse_punctuated(T![,], T![']'], true, Self::parse_expr).try_collect()?;
@@ -385,15 +383,17 @@ impl<I: Iterator<Item = char>> Parser<I> {
                         let close_tkn = self.expect_next(Te![')'])?.ctx;
 
                         // get fucked tuple collaposr
+                        // nvm get revived
+                        // nvm the nvm, stay fucked lmao
                         // if args.len() == 1 && args[0].1.is_none()  {
                         //     self.parse_secondary_expression(args.pop().expect("vec has exactly 1 element").0)
                         // } else {
-                        self.parse_secondary_expression(Expr::Tuple(TupleExpr {
-                            open_tkn: next.ctx,
-                            args,
-                            close_tkn,
-                        }))
-                        //}
+                            self.parse_secondary_expression(Expr::Tuple(TupleExpr {
+                                open_tkn: next.ctx,
+                                args,
+                                close_tkn,
+                            }))
+                        // }
                     }
                     TokenType::LBracket => {
                         let mut args = self.parse_punctuated(T![,], T![']'], true, Self::parse_expr).try_collect()?;

@@ -12,6 +12,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::PathBuf;
 use std::sync::Arc;
+use mvutils::version::Version;
 use crate::scope::const_eval::ConstEval;
 
 #[macro_export]
@@ -20,6 +21,8 @@ macro_rules! critical_error {
         panic!("critical error: {}:{}", file!(), line!())
     };
 }
+
+pub const VERSION: Version = Version::new(0, 0, 1, 0);
 
 pub struct VkslCompiler {
     pub options: VkslCompilerOptions,
