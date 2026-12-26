@@ -1597,9 +1597,9 @@ impl<'compiler> ConstEval<'compiler> {
                 if lhs.lit.is_matrix() && rhs.lit.is_matrix() {
                     // Cmxn * Cnxp = Cmxp
                     lit = matrix_matrix_multiplication!(
-                     (Mat2, Mat2, 2, 2, 2, Mat2),
-                     (Mat2, Mat3x2, 2, 2, 3, Mat3x2),
-                );
+                        (Mat2, Mat2, 2, 2, 2, Mat2),
+                        (Mat2, Mat3x2, 2, 2, 3, Mat3x2),
+                    );
                 } else {
                     lit = matrix_vector_multiplication!(
                         (Vec2, Mat2, 2, 2, Vec2),

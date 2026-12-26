@@ -717,9 +717,9 @@ impl<'compiler> ITypeResolver<'compiler> {
                 Ok((ty, ExprFlavour::Temp))
             }
 
-            // Expr::BuiltinFnCall(_) => {
-            //     // oh no
-            // }
+            Expr::BuiltinFnCall(b) => {
+                
+            }
 
             Expr::Access(a) => {
                 let (parent, flavour) = self.handle_expr(&mut a.parent, scope)?;
@@ -1898,29 +1898,21 @@ impl<'compiler> ITypeResolver<'compiler> {
             ) => {
                 shift!(
                     @build
-                    ( $($( ($ts, $tsa) ),*),* ),
-                    ( $($( ($tma, $tsb) ),*),* ),
-                    ( $($( ($tmb, $tm) ),*),* )
+                    (
+                        $($( ($ts, $tsa) ),*,)*
+                        $($( ($tma, $tsb) ),*,)*
+                        $($( ($tmb, $tm) ),*),*
+                    )
                 )
             };
 
             (
                 @build
-                ($(($ts:ident, $tsa:ident)),*),
-                ($(($tma:ident, $tsb:ident)),*),
-                ($(($tmb:ident, $tm:ident)),*)
+                ($(($a:ident, $b:ident)),*)
             ) => {
                 match (lhs, rhs) {
                     $(
-                        (PrimitiveType::$ts, PrimitiveType::$tsa) => Ok((PrimitiveType::$ts.into(), ExprFlavour::Temp)),
-                    )*
-
-                    $(
-                        (PrimitiveType::$tma, PrimitiveType::$tsb) => Ok((PrimitiveType::$tma.into(), ExprFlavour::Temp)),
-                    )*
-
-                    $(
-                        (PrimitiveType::$tmb, PrimitiveType::$tm) => Ok((PrimitiveType::$tmb.into(), ExprFlavour::Temp)),
+                        (PrimitiveType::$a, PrimitiveType::$b) => Ok((PrimitiveType::$a.into(), ExprFlavour::Temp)),
                     )*
 
                     (a, b) => {
@@ -1934,6 +1926,43 @@ impl<'compiler> ITypeResolver<'compiler> {
             };
         }
 
+        macro_rules! multi_type_binop {
+            (
+                $lhs:ident, $rhs:ident,
+                ($($t1:ident),*),
+                ($($t2:ident),*),
+                ($($t3:ident),*),
+                ($($t4:ident),*),
+            ) => {{
+                match (l, r) {
+                    $(
+                        (PrimitiveType::$t1, PrimitiveType::$t1) => Ok(PrimitiveType::$t1)
+                        (PrimitiveType::$t1, PrimitiveType::$t2) => Ok(PrimitiveType::$t2)
+                        (PrimitiveType::$t1, PrimitiveType::$t3) => Ok(PrimitiveType::$t3)
+                        (PrimitiveType::$t1, PrimitiveType::$t4) => Ok(PrimitiveType::$t4)
+                    ),*,
+                    $(
+                        (PrimitiveType::$t2, PrimitiveType::$t2) => Ok(PrimitiveType::$t2)
+                        (PrimitiveType::$t2, PrimitiveType::$t1) => Ok(PrimitiveType::$t2)
+                    ),*,
+                    $(
+                        (PrimitiveType::$t3, PrimitiveType::$t3) => Ok(PrimitiveType::$t3)
+                        (PrimitiveType::$t3, PrimitiveType::$t1) => Ok(PrimitiveType::$t3)
+                    ),*,
+                    $(
+                        (PrimitiveType::$t4, PrimitiveType::$t4) => Ok(PrimitiveType::$t4)
+                        (PrimitiveType::$t4, PrimitiveType::$t1) => Ok(PrimitiveType::$t4)
+                    ),*,
+
+                    (l, r) => Err(ParseErr {
+                        ty: ParseErrType::InvalidBinaryOperationForTypes(l.ty(), r.ty(), op),
+                        hint: Some(format!("Try using valid types for the `{op}` operator")),
+                        ctx,
+                    })
+                }
+            }};
+        }
+
         match &expr.op {
             Operator::And | Operator::Or => require_exact!(lhs, rhs, (Bool, BVec2, BVec3, BVec4)),
 
@@ -1944,8 +1973,47 @@ impl<'compiler> ITypeResolver<'compiler> {
                 require_exact!(lhs, rhs, (Int, UInt, F32, F64))
             }
 
-            Operator::Plus => {todo!()}
-            Operator::Minus => {todo!()}
+            Operator::Plus | Operator::Minus => {
+                let (lhs, rhs) = casted!();
+                if !lhs.is_matrix() && !rhs.is_matrix() {
+                    let lit = multi_type_binop!(
+                        (IntLit, UIntLit, FloatLit, DoubleLit),
+                        (IVec2, UVec2, Vec2, DVec2),
+                        (IVec3, UVec3, Vec3, DVec3),
+                        (IVec4, UVec4, Vec4, DVec4),
+                        (a, b) => a + b
+                    )?;
+
+                    return Ok(LitExpr {
+                        ty: Some(lit.ty()),
+                        lit,
+                        lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+                    })
+                } else if !lhs.lit.is_matrix() || !rhs.lit.is_matrix() {
+                    let lhs_lit = lhs.lit;
+                    let rhs_lit = rhs.lit;
+                    let lhs_ty = lhs_lit.ty();
+                    let rhs_ty = rhs_lit.ty();
+                    return if let Some(lit) = matrix_scalar!(lhs_lit + rhs_lit,
+                        (FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit),
+                        (Mat2, DMat2, Mat3, DMat3, Mat4, DMat4, Mat2x3, DMat2x3, Mat2x4, DMat2x4, Mat3x2, DMat3x2, Mat3x4, DMat3x4, Mat4x2, DMat4x2, Mat4x3, DMat4x3)
+                    ) {
+                        let lit = lit?;
+                        Ok(LitExpr {
+                            ty: Some(lit.ty()),
+                            lit,
+                            lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
+                        })
+                    } else {
+                        Err(ParseErr {
+                            ty: ParseErrType::InvalidBinaryOperationForTypes(lhs_ty, rhs_ty, op),
+                            hint: Some(format!("Try using valid types for the `{op}` operator")),
+                            ctx,
+                        })
+                    };
+                }
+                todo!()
+            }
             Operator::Mul => {todo!()}
             Operator::Div => {todo!()}
             Operator::Modulo => {todo!()}
@@ -1970,62 +2038,4 @@ impl<'compiler> ITypeResolver<'compiler> {
             op => unreachable!("parser generated binop for {}", op),
         }
     }
-
-
-
-    //     match &expr.op {
-    //         Operator::And | Operator::Or => {
-    //             check_primitives_both_eq!(lhs_ty, rhs_ty, expr.op_tkn.clone(), "Try using a boolean type", "Try replacing one with a boolean type",
-    //                 (Bool, BVec2, BVec3, BVec4))
-    //         }
-    //
-    //         Operator::BitAnd | Operator::BitOr | Operator::BitXor => {
-    //             check_primitives_both_eq!(lhs_ty, rhs_ty, expr.op_tkn.clone(), "Try using an int or uint type", "Try replacing one with a int or uint type",
-    //                 (IntLit, UIntLit, IVec2, UVec2, IVec3, UVec3, IVec4, UVec4))
-    //         }
-    //
-    //         Operator::Plus => {}
-    //         Operator::Minus => {}
-    //         Operator::Mul => {}
-    //         Operator::Div => {}
-    //         Operator::Modulo => {}
-    //
-    //
-    //
-    //         op if matches!(op, Operator::EqEq | Operator::Neq) => {
-    //             if let Type::Primitive(a) = lhs_ty {
-    //
-    //             }
-    //             let lit = if lhs.lit.primitive_ty().is_some() {
-    //                 let (lhs, rhs) = Literal::try_cast(lhs.lit, rhs.lit).map_err(|t| ParseErr {
-    //                     ty: t,
-    //                     hint: Some("Try using types that can be implicitly cast".to_string()),
-    //                     ctx: ctx.clone()
-    //                 })?;
-    //                 lhs == rhs
-    //             } else {
-    //                 lhs.lit == rhs.lit
-    //             };
-    //
-    //             // lets gooo tetrahedron operator ftw
-    //             let lit = Literal::BoolLit((op == Operator::EqEq).yn(lit, !lit));
-    //
-    //             Ok(LitExpr {
-    //                 ty: Some(lit.ty()),
-    //                 lit,
-    //                 lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
-    //             })
-    //         }
-    //
-    //         Operator::Lsh => {}
-    //         Operator::Rsh => {}
-    //         Operator::LogicalRsh => {}
-    //
-    //         Operator::Merge => {}
-    //
-    //         op => unreachable!("parser generated binop for {}", op),
-    //     }
-    //
-    //     todo!();
-    // }
 }
