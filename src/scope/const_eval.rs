@@ -1597,16 +1597,127 @@ impl<'compiler> ConstEval<'compiler> {
                 if lhs.lit.is_matrix() && rhs.lit.is_matrix() {
                     // Cmxn * Cnxp = Cmxp
                     lit = matrix_matrix_multiplication!(
-                        (Mat2, Mat2, 2, 2, 2, Mat2),
-                        (Mat2, Mat3x2, 2, 2, 3, Mat3x2),
+                        (Mat2,   Mat2,   2, 2, 2, Mat2),
+                        (Mat2,   Mat3x2, 2, 2, 3, Mat3x2),
+                        (Mat2,   Mat4x2, 2, 2, 4, Mat4x2),
+
+                        (Mat3x2, Mat2x3, 2, 3, 2, Mat2),
+                        (Mat3x2, Mat3,   2, 3, 3, Mat3x2),
+                        (Mat3x2, Mat4x3, 2, 3, 4, Mat4x2),
+
+                        (Mat4x2, Mat2x4, 2, 4, 2, Mat2),
+                        (Mat4x2, Mat3x4, 2, 4, 3, Mat3x2),
+                        (Mat4x2, Mat4,   2, 4, 4, Mat4x2),
+
+                        (Mat2x3, Mat2,   3, 2, 2, Mat2x3),
+                        (Mat2x3, Mat3x2, 3, 2, 3, Mat3),
+                        (Mat2x3, Mat4x2, 3, 2, 4, Mat4x3),
+
+                        (Mat3,   Mat2x3, 3, 3, 2, Mat2x3),
+                        (Mat3,   Mat3,   3, 3, 3, Mat3),
+                        (Mat3,   Mat4x3, 3, 3, 4, Mat4x3),
+
+                        (Mat4x3, Mat2x4, 3, 4, 2, Mat2x3),
+                        (Mat4x3, Mat3x4, 3, 4, 3, Mat3),
+                        (Mat4x3, Mat4,   3, 4, 4, Mat4x3),
+
+                        (Mat2x4, Mat2,   4, 2, 2, Mat2x4),
+                        (Mat2x4, Mat3x2, 4, 2, 3, Mat3x4),
+                        (Mat2x4, Mat4x2, 4, 2, 4, Mat4),
+
+                        (Mat3x4, Mat2x3, 4, 3, 2, Mat2x4),
+                        (Mat3x4, Mat3,   4, 3, 3, Mat3x4),
+                        (Mat3x4, Mat4x3, 4, 3, 4, Mat4),
+
+                        (Mat4,   Mat2x4, 4, 4, 2, Mat2x4),
+                        (Mat4,   Mat3x4, 4, 4, 3, Mat3x4),
+                        (Mat4,   Mat4,   4, 4, 4, Mat4),
+
+                        (DMat2,   DMat2,   2, 2, 2, DMat2),
+                        (DMat2,   DMat3x2, 2, 2, 3, DMat3x2),
+                        (DMat2,   DMat4x2, 2, 2, 4, DMat4x2),
+
+                        (DMat3x2, DMat2x3, 2, 3, 2, DMat2),
+                        (DMat3x2, DMat3,   2, 3, 3, DMat3x2),
+                        (DMat3x2, DMat4x3, 2, 3, 4, DMat4x2),
+
+                        (DMat4x2, DMat2x4, 2, 4, 2, DMat2),
+                        (DMat4x2, DMat3x4, 2, 4, 3, DMat3x2),
+                        (DMat4x2, DMat4,   2, 4, 4, DMat4x2),
+
+                        (DMat2x3, DMat2,   3, 2, 2, DMat2x3),
+                        (DMat2x3, DMat3x2, 3, 2, 3, DMat3),
+                        (DMat2x3, DMat4x2, 3, 2, 4, DMat4x3),
+
+                        (DMat3,   DMat2x3, 3, 3, 2, DMat2x3),
+                        (DMat3,   DMat3,   3, 3, 3, DMat3),
+                        (DMat3,   DMat4x3, 3, 3, 4, DMat4x3),
+
+                        (DMat4x3, DMat2x4, 3, 4, 2, DMat2x3),
+                        (DMat4x3, DMat3x4, 3, 4, 3, DMat3),
+                        (DMat4x3, DMat4,   3, 4, 4, DMat4x3),
+
+                        (DMat2x4, DMat2,   4, 2, 2, DMat2x4),
+                        (DMat2x4, DMat3x2, 4, 2, 3, DMat3x4),
+                        (DMat2x4, DMat4x2, 4, 2, 4, DMat4),
+
+                        (DMat3x4, DMat2x3, 4, 3, 2, DMat2x4),
+                        (DMat3x4, DMat3,   4, 3, 3, DMat3x4),
+                        (DMat3x4, DMat4x3, 4, 3, 4, DMat4),
+
+                        (DMat4,   DMat2x4, 4, 4, 2, DMat2x4),
+                        (DMat4,   DMat3x4, 4, 4, 3, DMat3x4),
+                        (DMat4,   DMat4,   4, 4, 4, DMat4)
                     );
                 } else {
                     lit = matrix_vector_multiplication!(
-                        (Vec2, Mat2, 2, 2, Vec2),
-                        (Vec2, Mat3x2, 2, 3, Vec3);
-                        (Mat2, Vec2, 2, 2, Vec2),
-                        (Mat2x3, Vec2, 3, 2, Vec3);
+                        (Vec2, Mat2,   2, 2, Vec2),
+                        (Vec2, Mat3x2, 2, 3, Vec3),
+                        (Vec2, Mat4x2, 2, 4, Vec4),
 
+                        (Vec3, Mat2x3, 3, 2, Vec2),
+                        (Vec3, Mat3,   3, 3, Vec3),
+                        (Vec3, Mat4x3, 3, 4, Vec4),
+
+                        (Vec4, Mat2x4, 4, 2, Vec2),
+                        (Vec4, Mat3x4, 4, 3, Vec3),
+                        (Vec4, Mat4,   4, 4, Vec4),
+
+                        (DVec2, DMat2,   2, 2, DVec2),
+                        (DVec2, DMat3x2, 2, 3, DVec3),
+                        (DVec2, DMat4x2, 2, 4, DVec4),
+
+                        (DVec3, DMat2x3, 3, 2, DVec2),
+                        (DVec3, DMat3,   3, 3, DVec3),
+                        (DVec3, DMat4x3, 3, 4, DVec4),
+
+                        (DVec4, DMat2x4, 4, 2, DVec2),
+                        (DVec4, DMat3x4, 4, 3, DVec3),
+                        (DVec4, DMat4,   4, 4, DVec4);
+
+                        (Mat2,   Vec2, 2, 2, Vec2),
+                        (Mat2x3, Vec2, 3, 2, Vec3),
+                        (Mat2x4, Vec2, 4, 2, Vec4),
+
+                        (Mat3x2, Vec3, 2, 3, Vec2),
+                        (Mat3,   Vec3, 3, 3, Vec3),
+                        (Mat3x4, Vec3, 4, 3, Vec4),
+
+                        (Mat4x2, Vec4, 2, 4, Vec2),
+                        (Mat4x3, Vec4, 3, 4, Vec3),
+                        (Mat4,   Vec4, 4, 4, Vec4),
+
+                        (DMat2,   DVec2, 2, 2, DVec2),
+                        (DMat2x3, DVec2, 3, 2, DVec3),
+                        (DMat2x4, DVec2, 4, 2, DVec4),
+
+                        (DMat3x2, DVec3, 2, 3, DVec2),
+                        (DMat3,   DVec3, 3, 3, DVec3),
+                        (DMat3x4, DVec3, 4, 3, DVec4),
+
+                        (DMat4x2, DVec4, 2, 4, DVec2),
+                        (DMat4x3, DVec4, 3, 4, DVec3),
+                        (DMat4,   DVec4, 4, 4, DVec4);
 
                         (lhs, rhs) => {matrix_scalar!(lhs * rhs,
                             (FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit),

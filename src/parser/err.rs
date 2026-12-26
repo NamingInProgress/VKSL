@@ -21,7 +21,7 @@ impl Display for ParseErr {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let message = self.ty.get_message();
         let summary = self.ty.get_summary();
-
+        
         fmt_fancy(
             f,
             &message,

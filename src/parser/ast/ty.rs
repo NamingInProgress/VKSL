@@ -220,6 +220,68 @@ pub enum PrimitiveType {
 }
 
 impl PrimitiveType {
+    pub fn from_parts(prim: PrimitivePrimitiveType, outer_dim: Option<usize>, inner_dim: Option<usize>) -> Self {
+        macro_rules! match_num {
+            ($value:ident, $t1:ident, $t2:ident, $t3:ident, $t4:ident) => {
+                match $value {
+                    1 => PrimitiveType::$t1,
+                    2 => PrimitiveType::$t2,
+                    3 => PrimitiveType::$t3,
+                    4 => PrimitiveType::$t4,
+                    _ => unreachable!()
+                }
+            };
+        }
+
+        macro_rules! match_mat {
+            (
+                $inner:ident, $outer:ident,
+                $t11:ident, $t21:ident, $t31:ident, $t41:ident,
+                $t12:ident, $t22:ident, $t32:ident, $t42:ident,
+                $t13:ident, $t23:ident, $t33:ident, $t43:ident,
+                $t14:ident, $t24:ident, $t34:ident, $t44:ident
+            ) => {
+                match $outer {
+                    1 => match_num!($inner, $t11, $t21, $t31, $t41),
+                    2 => match_num!($inner, $t12, $t22, $t32, $t42),
+                    3 => match_num!($inner, $t13, $t23, $t33, $t43),
+                    4 => match_num!($inner, $t14, $t24, $t34, $t44),
+                    _ => unreachable!()
+                }
+            };
+        }
+
+        if let Some(inner) = inner_dim && let Some(outer) = outer_dim {
+            match prim {
+                PrimitivePrimitiveType::F32 => match_mat!(
+                    inner, outer,
+                    F32, Vec2, Vec3, Vec4,
+                    Vec2, Mat2, Mat3x2, Mat4x2,
+                    Vec3, Mat2x3, Mat3, Mat4x3,
+                    Vec4, Mat2x4, Mat3x4, Mat4
+                ),
+                PrimitivePrimitiveType::F64 => match_mat!(
+                    inner, outer,
+                    F64, DVec2, DVec3, DVec4,
+                    DVec2, DMat2, DMat3x2, DMat4x2,
+                    DVec3, DMat2x3, DMat3, DMat4x3,
+                    DVec4, DMat2x4, DMat3x4, DMat4
+                ),
+                _ => unreachable!(),
+            }
+        } else if let Some(outer) = outer_dim {
+            match prim {
+                PrimitivePrimitiveType::F32 => match_num!(outer, F32, Vec2, Vec3, Vec4),
+                PrimitivePrimitiveType::F64 => match_num!(outer, F64, DVec2, DVec3, DVec4),
+                PrimitivePrimitiveType::Int => match_num!(outer, Int, IVec2, IVec3, IVec4),
+                PrimitivePrimitiveType::UInt => match_num!(outer, UInt, UVec2, UVec3, UVec4),
+                PrimitivePrimitiveType::Bool => match_num!(outer, Bool, BVec2, BVec3, BVec4),
+            }
+        } else {
+            prim.into()
+        }
+    }
+
     pub fn is_castable(&self, to: PrimitiveType) -> bool {
         macro_rules! is_to {
             ($($ty:ident),*) => {
@@ -316,7 +378,10 @@ impl PrimitiveType {
         )
     }
 
-    pub fn max_swizzle_size(&self) -> usize {
+    // i would love to call it like "columns" but hoenstly i can never tell whether shit
+    // is column or row major, and also vecs can techincally count as both depending
+    // on vec * mat (n rows) || mat * vec (n cols)
+    pub fn outer_dim(&self) -> usize {
         match self {
             PrimitiveType::Vec2 |
             PrimitiveType::IVec2 |
@@ -353,6 +418,33 @@ impl PrimitiveType {
             PrimitiveType::DMat4 |
             PrimitiveType::DMat2x4 |
             PrimitiveType::DMat3x4 => 4,
+
+            _ => unreachable!()
+        }
+    }
+
+    pub fn inner_dim(&self) -> usize {
+        match self {
+            PrimitiveType::Mat2 |
+            PrimitiveType::Mat2x3 |
+            PrimitiveType::Mat2x4 |
+            PrimitiveType::DMat2 |
+            PrimitiveType::DMat2x3 |
+            PrimitiveType::DMat2x4 => 2,
+
+            PrimitiveType::Mat3 |
+            PrimitiveType::Mat3x2 |
+            PrimitiveType::Mat3x4 |
+            PrimitiveType::DMat3 |
+            PrimitiveType::DMat3x2 |
+            PrimitiveType::DMat3x4 => 3,
+
+            PrimitiveType::Mat4 |
+            PrimitiveType::Mat4x2 |
+            PrimitiveType::Mat4x3 |
+            PrimitiveType::DMat4 |
+            PrimitiveType::DMat4x2 |
+            PrimitiveType::DMat4x3 => 4,
 
             _ => unreachable!()
         }
@@ -401,6 +493,39 @@ impl PrimitiveType {
             PrimitiveType::DMat2 | PrimitiveType::DMat3 | PrimitiveType::DMat4 | PrimitiveType::DMat2x3 |
             PrimitiveType::DMat2x4 | PrimitiveType::DMat3x2 | PrimitiveType::DMat3x4 | PrimitiveType::DMat4x2 |
             PrimitiveType::DMat4x3 => PrimitivePrimitiveType::F64,
+        }
+    }
+
+    // do not remind me that matches!() exists, I had a brain fart when writing the following 3 methods
+    pub fn is_primitive(&self) -> bool {
+        match self {
+            PrimitiveType::F32 |
+            PrimitiveType::F64 |
+            PrimitiveType::Int |
+            PrimitiveType::UInt |
+            PrimitiveType::Bool => true,
+            _ => false
+        }
+    }
+
+    pub fn is_vector(&self) -> bool {
+        match self {
+            PrimitiveType::Vec2 |
+            PrimitiveType::Vec3 |
+            PrimitiveType::Vec4 |
+            PrimitiveType::DVec2 |
+            PrimitiveType::DVec3 |
+            PrimitiveType::DVec4 |
+            PrimitiveType::IVec2 |
+            PrimitiveType::IVec3 |
+            PrimitiveType::IVec4 |
+            PrimitiveType::UVec2 |
+            PrimitiveType::UVec3 |
+            PrimitiveType::UVec4 |
+            PrimitiveType::BVec2 |
+            PrimitiveType::BVec3 |
+            PrimitiveType::BVec4 => true,
+            _ => false
         }
     }
 

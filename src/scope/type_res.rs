@@ -12,6 +12,7 @@ use itertools::{Either, Itertools};
 use mvutils::utils::TetrahedronOp;
 use std::collections::HashSet;
 use std::hint::unreachable_unchecked;
+use crate::scope::builtins::BuiltinFn;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum ExprFlavour {
@@ -718,7 +719,17 @@ impl<'compiler> ITypeResolver<'compiler> {
             }
 
             Expr::BuiltinFnCall(b) => {
+                macro_rules! constructor {
+                    () => {}
+                }
                 
+                match b.function {
+                    BuiltinFn::Bool => {
+                        
+                    }
+                    _ => todo!()
+                }
+                todo!()
             }
 
             Expr::Access(a) => {
@@ -774,7 +785,7 @@ impl<'compiler> ITypeResolver<'compiler> {
                         Ok(l) => l.into(),
                         Err(e) => {
                             let illegal_component = a.child.val[e..=e].chars().next().expect("this just shouldn't fail");
-                            let max_size = prim.ty.max_swizzle_size();
+                            let max_size = prim.ty.outer_dim();
                             let corrected = a.child.val.chars().filter(|c|
                                 c.swizzle_part().expect("already checked this") < max_size
                             ).collect::<String>();
@@ -1826,6 +1837,12 @@ impl<'compiler> ITypeResolver<'compiler> {
 
         let op = expr.op;
 
+        let model_error = ParseErr {
+            ty: ParseErrType::InvalidBinaryOperationForTypes(lhs.into(), rhs.into(), op),
+            hint: Some(format!("Try using valid types for the `{op}` operator")),
+            ctx: expr.op_tkn.clone(),
+        };
+
         macro_rules! casted {
             () => {
                 PrimitiveType::try_cast(lhs, rhs).map_err(|t| ParseErr {
@@ -1932,35 +1949,51 @@ impl<'compiler> ITypeResolver<'compiler> {
                 ($($t1:ident),*),
                 ($($t2:ident),*),
                 ($($t3:ident),*),
-                ($($t4:ident),*),
+                ($($t4:ident),*)
             ) => {{
-                match (l, r) {
+                match ($lhs, $rhs) {
                     $(
-                        (PrimitiveType::$t1, PrimitiveType::$t1) => Ok(PrimitiveType::$t1)
-                        (PrimitiveType::$t1, PrimitiveType::$t2) => Ok(PrimitiveType::$t2)
-                        (PrimitiveType::$t1, PrimitiveType::$t3) => Ok(PrimitiveType::$t3)
+                        (PrimitiveType::$t1, PrimitiveType::$t1) => Ok(PrimitiveType::$t1),
+                        (PrimitiveType::$t1, PrimitiveType::$t2) => Ok(PrimitiveType::$t2),
+                        (PrimitiveType::$t1, PrimitiveType::$t3) => Ok(PrimitiveType::$t3),
                         (PrimitiveType::$t1, PrimitiveType::$t4) => Ok(PrimitiveType::$t4)
                     ),*,
                     $(
-                        (PrimitiveType::$t2, PrimitiveType::$t2) => Ok(PrimitiveType::$t2)
+                        (PrimitiveType::$t2, PrimitiveType::$t2) => Ok(PrimitiveType::$t2),
                         (PrimitiveType::$t2, PrimitiveType::$t1) => Ok(PrimitiveType::$t2)
                     ),*,
                     $(
-                        (PrimitiveType::$t3, PrimitiveType::$t3) => Ok(PrimitiveType::$t3)
+                        (PrimitiveType::$t3, PrimitiveType::$t3) => Ok(PrimitiveType::$t3),
                         (PrimitiveType::$t3, PrimitiveType::$t1) => Ok(PrimitiveType::$t3)
                     ),*,
                     $(
-                        (PrimitiveType::$t4, PrimitiveType::$t4) => Ok(PrimitiveType::$t4)
+                        (PrimitiveType::$t4, PrimitiveType::$t4) => Ok(PrimitiveType::$t4),
                         (PrimitiveType::$t4, PrimitiveType::$t1) => Ok(PrimitiveType::$t4)
                     ),*,
 
-                    (l, r) => Err(ParseErr {
-                        ty: ParseErrType::InvalidBinaryOperationForTypes(l.ty(), r.ty(), op),
-                        hint: Some(format!("Try using valid types for the `{op}` operator")),
-                        ctx,
-                    })
+                    _ => Err(model_error)
                 }
             }};
+        }
+
+        macro_rules! matrix_scalar {
+            (
+                $lhs:ident, $rhs:ident,
+                ($($mat:ident),* $(,)?),
+                ($($dmat:ident),* $(,)?)
+            ) => {
+                {
+                    match ($lhs, $rhs) {
+                        $(
+                            (PrimitiveType::$mat, PrimitiveType::F32) => Some(PrimitiveType::$mat),
+                            (PrimitiveType::$dmat, PrimitiveType::F64) => Some(PrimitiveType::$dmat),
+                            (PrimitiveType::F32, PrimitiveType::$mat) => Some(PrimitiveType::$mat),
+                            (PrimitiveType::F64, PrimitiveType::$dmat) => Some(PrimitiveType::$dmat),
+                        )*
+                        _ => None
+                    }
+                }
+            };
         }
 
         match &expr.op {
@@ -1973,50 +2006,87 @@ impl<'compiler> ITypeResolver<'compiler> {
                 require_exact!(lhs, rhs, (Int, UInt, F32, F64))
             }
 
-            Operator::Plus | Operator::Minus => {
+            Operator::Plus | Operator::Minus | Operator::Div | Operator::Modulo => {
                 let (lhs, rhs) = casted!();
-                if !lhs.is_matrix() && !rhs.is_matrix() {
-                    let lit = multi_type_binop!(
-                        (IntLit, UIntLit, FloatLit, DoubleLit),
+                if matches!(op, Operator::Plus | Operator::Minus) && lhs.is_matrix() && rhs.is_matrix() {
+                    // cool shortcut since they are both matrices
+                    if lhs == rhs {
+                        Ok((lhs.into(), ExprFlavour::Temp))
+                    } else {
+                        Err(model_error)
+                    }
+                } else if lhs.is_matrix() || rhs.is_matrix() {
+                    if let Some(ty) = matrix_scalar!(lhs, rhs,
+                        (DMat2, DMat3, DMat4, DMat2x3, DMat2x4, DMat3x2, DMat3x4, DMat4x2, DMat4x3),
+                        (Mat2, Mat3, Mat4, Mat2x3, Mat2x4, Mat3x2, Mat3x4, Mat4x2, Mat4x3)
+                    ) {
+                        return Ok((ty.into(), ExprFlavour::Temp))
+                    } else {
+                        Err(model_error)
+                    }
+                } else {
+                    let ty = multi_type_binop!(
+                        lhs, rhs,
+                        (Int, UInt, F32, F64),
                         (IVec2, UVec2, Vec2, DVec2),
                         (IVec3, UVec3, Vec3, DVec3),
-                        (IVec4, UVec4, Vec4, DVec4),
-                        (a, b) => a + b
+                        (IVec4, UVec4, Vec4, DVec4)
                     )?;
 
-                    return Ok(LitExpr {
-                        ty: Some(lit.ty()),
-                        lit,
-                        lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
-                    })
-                } else if !lhs.lit.is_matrix() || !rhs.lit.is_matrix() {
-                    let lhs_lit = lhs.lit;
-                    let rhs_lit = rhs.lit;
-                    let lhs_ty = lhs_lit.ty();
-                    let rhs_ty = rhs_lit.ty();
-                    return if let Some(lit) = matrix_scalar!(lhs_lit + rhs_lit,
-                        (FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit),
-                        (Mat2, DMat2, Mat3, DMat3, Mat4, DMat4, Mat2x3, DMat2x3, Mat2x4, DMat2x4, Mat3x2, DMat3x2, Mat3x4, DMat3x4, Mat4x2, DMat4x2, Mat4x3, DMat4x3)
-                    ) {
-                        let lit = lit?;
-                        Ok(LitExpr {
-                            ty: Some(lit.ty()),
-                            lit,
-                            lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
-                        })
-                    } else {
-                        Err(ParseErr {
-                            ty: ParseErrType::InvalidBinaryOperationForTypes(lhs_ty, rhs_ty, op),
-                            hint: Some(format!("Try using valid types for the `{op}` operator")),
-                            ctx,
-                        })
-                    };
+                    Ok((ty.into(), ExprFlavour::Temp))
                 }
-                todo!()
             }
-            Operator::Mul => {todo!()}
-            Operator::Div => {todo!()}
-            Operator::Modulo => {todo!()}
+
+            Operator::Mul => {
+                let (lhs, rhs) = casted!();
+                if lhs.is_matrix() || rhs.is_matrix() {
+                    if lhs.is_primitive() {
+                        if lhs == PrimitiveType::Bool {
+                            return Err(model_error);
+                        }
+                        return Ok((rhs.into(), ExprFlavour::Temp))
+                    } else if rhs.is_primitive() {
+                        if rhs == PrimitiveType::Bool {
+                            return Err(model_error);
+                        }
+                        return Ok((lhs.into(), ExprFlavour::Temp))
+                    }
+
+                    let (lhs_c, lhs_r) = if lhs.is_vector() {
+                        (1, lhs.outer_dim())
+                    } else {
+                        (lhs.inner_dim(), lhs.outer_dim())
+                    };
+
+                    let (rhs_c, rhs_r) = if rhs.is_vector() {
+                        (rhs.outer_dim(), 1)
+                    } else {
+                        (rhs.inner_dim(), rhs.outer_dim())
+                    };
+
+                    if lhs_r != rhs_c {
+                        return Err(model_error);
+                    }
+
+                    let ty = if lhs.primitive_ty() == PrimitivePrimitiveType::F64 || rhs.primitive_ty() == PrimitivePrimitiveType::F64 {
+                        PrimitivePrimitiveType::F64
+                    } else {
+                        PrimitivePrimitiveType::F32
+                    };
+
+                    Ok((PrimitiveType::from_parts(ty, Some(lhs_c), Some(rhs_r)).into(), ExprFlavour::Temp))
+                } else {
+                    let ty = multi_type_binop!(
+                        lhs, rhs,
+                        (Int, UInt, F32, F64),
+                        (IVec2, UVec2, Vec2, DVec2),
+                        (IVec3, UVec3, Vec3, DVec3),
+                        (IVec4, UVec4, Vec4, DVec4)
+                    )?;
+
+                    Ok((ty.into(), ExprFlavour::Temp))
+                }
+            }
 
             Operator::Lsh | Operator::Rsh | Operator::LogicalRsh => shift!(
                 (Int, UInt),
