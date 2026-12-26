@@ -260,6 +260,8 @@ fn make_struct(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast:
 
         let name = method.name.val.clone();
 
+        let fn_tkn = method.fn_tkn.clone();
+
         let symbol = make_symbol(method.name.clone(), SymbolSpecies::Fn, &struct_scope, |id| Ok(Symbol::Function(FnSym {
             id,
             fn_tkn: method.fn_tkn,
@@ -275,6 +277,7 @@ fn make_struct(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast:
 
         methods.push(symbol);
         method_decls.push(MethodDeclStmt {
+            fn_tkn,
             symbol,
             scope: fn_scope,
             block,
@@ -403,8 +406,10 @@ pub fn conv_stmt(stmt: PStmt, current_scope: &SharedScope) -> Result<Stmt> {
         PStmt::MethodDecl(mut s) => {
             let Some(symbol) = s.symbol_id else { critical_error!() };
             let pure = s.pure.take();
+            let fn_tkn = s.fn_tkn.clone();
             let (scope, block) = make_fn(symbol, current_scope, s)?;
             Stmt::MethodDecl(MethodDeclStmt {
+                fn_tkn,
                 symbol,
                 scope,
                 block: Box::new(block),
@@ -414,14 +419,22 @@ pub fn conv_stmt(stmt: PStmt, current_scope: &SharedScope) -> Result<Stmt> {
         PStmt::VarDecl(s) => {
             if s.cnst {
                 let Some(symbol) = s.symbol_id else { critical_error!() };
+                let let_tkn = s.kw_tkn.clone();
+                let semi_tkn = s.semi_tkn.clone();
                 let symbol = make_const(symbol, current_scope, s)?;
                 Stmt::ConstDecl(ConstDeclStmt {
                     symbol,
+                    let_tkn,
+                    semi_tkn,
                 })
             } else {
+                let let_tkn = s.kw_tkn.clone();
+                let semi_tkn = s.semi_tkn.clone();
                 let symbol = make_var(s.name.clone(), current_scope, s)?;
                 Stmt::VarDecl(VarDeclStmt {
                     symbol,
+                    let_tkn,
+                    semi_tkn,
                 })
             }
         }
@@ -442,10 +455,12 @@ pub fn conv_stmt(stmt: PStmt, current_scope: &SharedScope) -> Result<Stmt> {
         PStmt::Break(s) => {
             Stmt::Break(BreakStmt {
                 break_tkn: s.break_tkn,
+                semi_tkn: s.semi_tkn,
             })
         }
         PStmt::Continue(s) => {
             Stmt::Continue(ContinueStmt {
+                semi_tkn: s.semi_tkn,
                 continue_tkn: s.continue_tkn,
             })
         }
@@ -454,42 +469,67 @@ pub fn conv_stmt(stmt: PStmt, current_scope: &SharedScope) -> Result<Stmt> {
                 mods: s.mods,
                 extension: Ident::plain(s.extension),
                 semi_tkn: s.semi_tkn,
+                extension_tkn: s.extension_tkn.clone(),
             })
         }
         PStmt::Input(s) => {
+            let input_tkn = s.input_tkn.clone();
+            let semi_tkn = s.semi_tkn.clone();
             let symbol = make_input(s.name.clone(), current_scope, s)?;
             Stmt::Input(InputStmt {
                 symbol,
+                semi_tkn,
+                input_tkn,
             })
         }
         PStmt::Output(s) => {
+            let output_tkn = s.output_tkn.clone();
+            let semi_tkn = s.semi_tkn.clone();
             let symbol = make_output(s.name.clone(), current_scope, s)?;
             Stmt::Output(OutputStmt {
                 symbol,
+                semi_tkn,
+                output_tkn,
             })
         }
         PStmt::Provide(s) => {
+            let provide_tkn = s.provide_tkn.clone();
+            let semi_tkn = s.semi_tkn.clone();
             let symbol = make_provide(s.name.clone(), current_scope, s)?;
             Stmt::Provide(ProvideStmt {
                 symbol,
+                semi_tkn,
+                provide_tkn,
             })
         }
         PStmt::PushConstants(s) => {
+            let push_tkn = s.pc_tkn.clone();
+            let semi_tkn = s.semi_tkn.clone();
             let symbol = make_push_const(s.name.clone(), current_scope, s)?;
             Stmt::PushConstants(PushConstantsStmt {
                 symbol,
+                semi_tkn,
+                push_tkn,
             })
         }
         PStmt::Uniform(s) => {
+            let uniform_tkn = s.uniform_tkn.clone();
+            let semi_tkn = s.semi_tkn.clone();
             let symbol = make_uniform(s.name.clone(), current_scope, s)?;
             Stmt::Uniform(UniformStmt {
                 symbol,
+                semi_tkn,
+                uniform_tkn,
             })
         }
         PStmt::Struct(s) => {
             let symbol = s.symbol_id.expect("first pass must have already added all struct symbol ids");
+            let struct_tkn = s.struct_tkn.clone();
+            let close_tkn = s.brace2_tkn.clone();
             let (scope, methods) = make_struct(symbol, current_scope, s)?;
             Stmt::Struct(StructStmt {
+                struct_tkn,
+                close_tkn,
                 symbol,
                 scope,
                 methods,

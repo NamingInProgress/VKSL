@@ -8,12 +8,8 @@ use crate::scope::builtins::BuiltinFn;
 use crate::scope::{SharedScope, SymbolId};
 use crate::token::{Operator, TokCtx};
 
-#[enum_dispatch(Exprs2)]
-#[allow(unused)]
-trait Exprs2 {}
-
 #[derive(Clone, Debug)]
-#[enum_dispatch(Exprs2)]
+#[enum_dispatch]
 pub enum Expr {
     Unary(UnaryExpr),
     Binary(BinExpr),

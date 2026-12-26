@@ -39,12 +39,14 @@ pub enum Stmt {
 
 #[derive(Clone, Debug)]
 pub struct BreakStmt {
-    pub break_tkn: TokCtx
+    pub break_tkn: TokCtx,
+    pub semi_tkn: TokCtx
 }
 
 #[derive(Clone, Debug)]
 pub struct ContinueStmt {
-    pub continue_tkn: TokCtx
+    pub continue_tkn: TokCtx,
+    pub semi_tkn: TokCtx
 }
 
 #[derive(Clone, Debug)]
@@ -83,6 +85,7 @@ pub struct WhileStmt {
 
 #[derive(Clone, Debug)]
 pub struct MethodDeclStmt {
+    pub fn_tkn: TokCtx,
     pub symbol: SymbolId,
     pub scope: SharedScope,
     pub block: Box<Stmt>,
@@ -91,12 +94,16 @@ pub struct MethodDeclStmt {
 
 #[derive(Clone, Debug)]
 pub struct VarDeclStmt {
+    pub let_tkn: TokCtx,
     pub symbol: SymbolId,
+    pub semi_tkn: TokCtx
 }
 
 #[derive(Clone, Debug)]
 pub struct ConstDeclStmt {
+    pub let_tkn: TokCtx,
     pub symbol: SymbolId,
+    pub semi_tkn: TokCtx
 }
 
 #[derive(Clone, Debug)]
@@ -118,35 +125,48 @@ pub struct ExtensionStmt {
     pub mods: ResMods,
     pub extension: Ident,
     pub semi_tkn: TokCtx,
+    pub extension_tkn: TokCtx
 }
 
 #[derive(Clone, Debug)]
 pub struct InputStmt {
     pub symbol: SymbolId,
+    pub semi_tkn: TokCtx,
+    pub input_tkn: TokCtx,
 }
 
 #[derive(Clone, Debug)]
 pub struct OutputStmt {
     pub symbol: SymbolId,
+    pub semi_tkn: TokCtx,
+    pub output_tkn: TokCtx,
 }
 
 #[derive(Clone, Debug)]
 pub struct ProvideStmt {
     pub symbol: SymbolId,
+    pub semi_tkn: TokCtx,
+    pub provide_tkn: TokCtx,
 }
 
 #[derive(Clone, Debug)]
 pub struct PushConstantsStmt {
     pub symbol: SymbolId,
+    pub semi_tkn: TokCtx,
+    pub push_tkn: TokCtx,
 }
 
 #[derive(Clone, Debug)]
 pub struct UniformStmt {
-    pub symbol: SymbolId
+    pub symbol: SymbolId,
+    pub semi_tkn: TokCtx,
+    pub uniform_tkn: TokCtx,
 }
 
 #[derive(Clone, Debug)]
 pub struct StructStmt {
+    pub struct_tkn: TokCtx,
+    pub close_tkn: TokCtx,
     pub symbol: SymbolId,
     pub scope: SharedScope,
 

@@ -12,6 +12,7 @@ pub mod token;
 pub mod scope;
 pub mod compiler;
 pub mod args;
+pub mod utils;
 
 fn main() {
     // keep until TokCtx refactor is done

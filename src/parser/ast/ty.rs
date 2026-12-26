@@ -425,6 +425,8 @@ impl PrimitiveType {
 
     pub fn inner_dim(&self) -> usize {
         match self {
+            s if s.is_vector() => 1,
+
             PrimitiveType::Mat2 |
             PrimitiveType::Mat2x3 |
             PrimitiveType::Mat2x4 |

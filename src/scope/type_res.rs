@@ -1,5 +1,5 @@
 use crate::compiler::VkslCompiler;
-use crate::parser::ast::{PrimitivePrimitiveType, PrimitiveType};
+use crate::parser::ast::{BuiltinType, PrimitivePrimitiveType, PrimitiveType};
 use crate::parser::err::{ParseErr, ParseErrType};
 use crate::scope::ast::expr::{BinExpr, BlockExpr, Expr, UnaryExpr};
 use crate::scope::ast::stmt::{ExprStmt, MethodDeclStmt, Stmt};
@@ -12,6 +12,7 @@ use itertools::{Either, Itertools};
 use mvutils::utils::TetrahedronOp;
 use std::collections::HashSet;
 use std::hint::unreachable_unchecked;
+use crate::scope::ast::tokens::ITokenHolder;
 use crate::scope::builtins::BuiltinFn;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -264,7 +265,7 @@ impl<'compiler> ITypeResolver<'compiler> {
                     if expected == Type::Void {
                         return Err(ParseErr {
                             ty: ParseErrType::ReturnValueNotAllowed,
-                            ctx: r.return_tkn.clone(),
+                            ctx: expr.merge_and_full(),
                             hint: None,
                         });
                     }
@@ -274,7 +275,7 @@ impl<'compiler> ITypeResolver<'compiler> {
                     if ty != expected {
                         return Err(ParseErr {
                             ty: ParseErrType::MismatchedReturnTypes(expected, ty),
-                            ctx: r.return_tkn.clone(),
+                            ctx: expr.merge_and_full(),
                             hint: None,
                         });
                     }
@@ -655,6 +656,7 @@ impl<'compiler> ITypeResolver<'compiler> {
     }
 
     fn handle_expr(&mut self, expr: &mut Expr, scope: &SharedScope) -> parser::Result<(Type, ExprFlavour)> {
+        // TODO: improve error hints using new ITokenHolder
         match expr {
             Expr::Unary(a) => self.handle_un_op(a, scope),
             Expr::Binary(b) => self.handle_bin_op(b, scope),
@@ -672,40 +674,45 @@ impl<'compiler> ITypeResolver<'compiler> {
                         break;
                     }
 
-                    components.push((ty, tkn.clone()));
+                    components.push(ty);
                     args.push((arg, tkn));
                 }
 
-                if exterminate {
-                    *expr = Expr::Block(BlockExpr {
-                        open_tkn: TokCtx::empty(),
-                        scope: scope.clone(),
-                        stmts: args.into_iter().map(|(expr, _)| Stmt::Expr(ExprStmt { expr, semi_tkn: TokCtx::empty() })).collect(),
-                        close_tkn: TokCtx::empty(),
-                        ty: Some(Type::Never),
-                    });
-                    return Ok((Type::Never, ExprFlavour::Lit));
-                }
-
-                f.args = args;
-
                 let ty = symbol!((scope => f.ident.symbol) as Function, sym => {
-                    if sym.params.len() != components.len() {
+                    if sym.params.len() > components.len() {
                         return Err(ParseErr {
                             ty: ParseErrType::IllegalParamCount("function", f.ident.val.clone(), sym.params.len(), components.len()),
-                            ctx: f.ident.tkn.clone(),
-                            hint: Some((sym.params.len() > components.len()).yn("consider adding the missing parameters", "consider removing trailing parameters").to_string()),
+                            ctx: f.close_tkn.clone(),
+                            hint: Some("consider adding the missing parameters".to_string()),
+                        })
+                    } else if sym.params.len() < components.len() {
+                        return Err(ParseErr {
+                            ty: ParseErrType::IllegalParamCount("function", f.ident.val.clone(), sym.params.len(), components.len()),
+                            ctx: args[sym.params.len() - 1].0.merge_and_full(),
+                            hint: Some("consider removing trailing parameters".to_string()),
                         })
                     }
+                    
+                    if exterminate {
+                        *expr = Expr::Block(BlockExpr {
+                            open_tkn: TokCtx::empty(),
+                            scope: scope.clone(),
+                            stmts: args.into_iter().map(|(expr, _)| Stmt::Expr(ExprStmt { expr, semi_tkn: TokCtx::empty() })).collect(),
+                            close_tkn: TokCtx::empty(),
+                            ty: Some(Type::Never),
+                        });
+                        return Ok((Type::Never, ExprFlavour::Lit));
+                    }
+    
+                    f.args = args;
 
                     let fn_scope = &sym.scope;
                     for (idx, param) in sym.params.iter().enumerate() {
                         symbol!((fn_scope => *param) as FnParam, param => {
-                            if param.ty != components[idx].0 {
-                                // TODO: yes still the token context being shitty, please fix future me
+                            if param.ty != components[idx] {
                                 return Err(ParseErr {
-                                    ty: ParseErrType::MismatchedParam("function", f.ident.val.clone(), idx, param.ty.clone(), components[idx].0.clone()),
-                                    ctx: f.ident.tkn.clone(),
+                                    ty: ParseErrType::MismatchedParam("function", f.ident.val.clone(), idx, param.ty.clone(), components[idx].clone()),
+                                    ctx: f.args[idx].0.merge_and_full(),
                                     hint: Some(format!("consider changing the type of the parameter to be {}", param.ty)),
                                 })
                             }
@@ -717,21 +724,114 @@ impl<'compiler> ITypeResolver<'compiler> {
 
                 Ok((ty, ExprFlavour::Temp))
             }
-
             Expr::BuiltinFnCall(b) => {
-                macro_rules! constructor {
-                    () => {}
+                let mut args = Vec::with_capacity(b.args.len());
+                let mut components = Vec::with_capacity(b.args.len());
+
+                let mut exterminate = false;
+
+                for (mut arg, tkn) in b.args.drain(..) {
+                    let (ty, _) = self.handle_expr(&mut arg, scope)?;
+                    if matches!(ty, Type::Never) {
+                        exterminate = true;
+                        args.push((arg, tkn));
+                        break;
+                    }
+
+                    components.push((ty, arg.merge_and_full()));
+                    args.push((arg, tkn));
                 }
-                
-                match b.function {
-                    BuiltinFn::Bool => {
+
+                macro_rules! exterminate {
+                    () => {{
+                        if exterminate {
+                            *expr = Expr::Block(BlockExpr {
+                                open_tkn: TokCtx::empty(),
+                                scope: scope.clone(),
+                                stmts: args.into_iter().map(|(expr, _)| Stmt::Expr(ExprStmt { expr, semi_tkn: TokCtx::empty() })).collect(),
+                                close_tkn: TokCtx::empty(),
+                                ty: Some(Type::Never),
+                            });
+                            return Ok((Type::Never, ExprFlavour::Lit));
+                        }
                         
+                        b.args = args;
+                    }}
+                }
+
+                // b.open_tkn.t
+                macro_rules! fn_1p {
+                    (
+                        $r:expr,
+                        ($($bt:ident),*),
+                        ($($pm:ident),*)
+                    ) => {{
+                        if b.args.is_empty() {
+                            return Err(ParseErr {
+                                ty: ParseErrType::IllegalParamCount("builtin function", b.function.to_string(), 1, b.args.len()),
+                                ctx: b.close_tkn.clone(),
+                                hint: Some("consider adding the missing parameters".to_string()),
+                            });
+                        } else if b.args.len() > 1 {
+                            return Err(ParseErr {
+                                ty: ParseErrType::IllegalParamCount("builtin function", b.function.to_string(), 1, b.args.len()),
+                                ctx: b.args[1].0.merge_and_full(),
+                                hint: Some("consider removing trailing parameters".to_string()),
+                            });
+                        }
+                        
+                        exterminate!();
+                        
+                        match (&components[0].0) {
+                            Type::Builtin(r) => {
+                                match r.ty {
+                                    $(
+                                        BuiltinType::$bt => {
+                                            Ok(if let Some(r) = $r { r } else { BuiltinType::$bt.into() })
+                                        },
+                                    )*
+                                    _ => {
+                                        panic!()
+                                    }
+                                }
+                            }
+                            Type::Primitive(r) => {
+                                match r.ty {
+                                    $(
+                                        PrimitiveType::$pm => {
+                                            Ok(if let Some(r) = $r { r } else { PrimitiveType::$pm.into() })
+                                        },
+                                    )*
+                                    _ => {
+                                        panic!()
+                                    }
+                                }
+                            }
+                            _ => {
+                                todo!()
+                                // return Err(ParseErr {
+                                //     ty: ParseErrType::MismatchedParam("builtin function", b.function.to_string(), 0, param.ty.clone(), components[idx].clone()),
+                                //     ctx: b.close_tkn.clone(),
+                                //     hint: Some(format!("consider changing the type of the parameter to be {}", param.ty)),
+                                // })
+                            }
+                        }
+                    }}
+                }
+
+                let ty = match b.function {
+                    BuiltinFn::Bool => {
+                        todo!()
+                    }
+                    BuiltinFn::Radians => {
+                        fn_1p!(None::<Type>, (), (F32, F64, Int, UInt, Vec2, DVec2, IVec2, UVec2, Vec3, DVec3, IVec3, UVec3, Vec4, DVec4, IVec4, UVec4))?
                     }
                     _ => todo!()
-                }
-                todo!()
-            }
+                };
 
+                b.ty = Some(ty.clone());
+                Ok((ty, ExprFlavour::Temp))
+            }
             Expr::Access(a) => {
                 let (parent, flavour) = self.handle_expr(&mut a.parent, scope)?;
                 if matches!(parent, Type::Never) {
@@ -810,6 +910,7 @@ impl<'compiler> ITypeResolver<'compiler> {
                 }
 
             }
+
             Expr::Variable(v) => {
                 if let Some(res) = symbol!((scope => v.ident.symbol) try as Variable, sym => {
                     if !sym.initialized {
@@ -1197,19 +1298,6 @@ impl<'compiler> ITypeResolver<'compiler> {
                     args.push((arg, tkn));
                 }
 
-                if exterminate {
-                    *expr = Expr::Block(BlockExpr {
-                        open_tkn: TokCtx::empty(),
-                        scope: scope.clone(),
-                        stmts: args.into_iter().map(|(expr, _)| Stmt::Expr(ExprStmt { expr, semi_tkn: TokCtx::empty() })).collect(),
-                        close_tkn: TokCtx::empty(),
-                        ty: Some(Type::Never),
-                    });
-                    return Ok((Type::Never, ExprFlavour::Lit));
-                }
-
-                a.args = args;
-
                 let (parent, flavour) = self.handle_expr(&mut a.parent, scope)?;
                 if matches!(parent, Type::Never) {
                     *expr = *a.parent.clone();
@@ -1235,6 +1323,19 @@ impl<'compiler> ITypeResolver<'compiler> {
                                 hint: Some((sym.params.len() > components.len()).yn("consider adding the missing parameters", "consider removing trailing parameters").to_string()),
                             })
                         }
+                        
+                        if exterminate {
+                            *expr = Expr::Block(BlockExpr {
+                                open_tkn: TokCtx::empty(),
+                                scope: scope.clone(),
+                                stmts: args.into_iter().map(|(expr, _)| Stmt::Expr(ExprStmt { expr, semi_tkn: TokCtx::empty() })).collect(),
+                                close_tkn: TokCtx::empty(),
+                                ty: Some(Type::Never),
+                            });
+                            return Ok((Type::Never, ExprFlavour::Lit));
+                        }
+        
+                        a.args = args;
 
                         let fn_scope = &sym.scope;
                         for (idx, param) in sym.params.iter().enumerate() {

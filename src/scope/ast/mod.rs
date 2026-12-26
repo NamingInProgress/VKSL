@@ -1,3 +1,4 @@
+use enum_dispatch::enum_dispatch;
 use crate::{parser, token};
 use crate::parser::ast::{PrimitivePrimitiveType, PrimitiveType};
 use crate::parser::err::ParseErrType;
@@ -9,6 +10,7 @@ use crate::token::TokCtx;
 pub mod ty;
 pub mod expr;
 pub mod stmt;
+pub mod tokens;
 
 pub type Ast = Vec<Stmt>;
 
@@ -42,13 +44,6 @@ impl Ident {
             tkn: self.tkn.clone(),
         }
     }
-}
-
-// TODO: impl this for everything (stmt and expr)!
-pub trait ITokenHolder {
-    fn head(&self) -> TokCtx;
-    fn tail(&self) -> TokCtx;
-    fn merge_and_full(&self) -> TokCtx;
 }
 
 // Matrices are Column x Row, the inner array is the number of columns.

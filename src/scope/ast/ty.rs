@@ -19,7 +19,7 @@ pub type SharedType = Rc<RefCell<Type>>;
 pub enum Type {
     // ONLY used for 0 length array at initialization + void function return type
     Void,
-    // ! type, only appears after type res
+    // ! type, only appears after type res (youd hope so, wouldnt you, max)
     Never,
     Builtin(BuiltinRef),
     Primitive(PrimitiveRef),

@@ -1,5 +1,6 @@
 use crate::token::tokenizer::TokenErr;
 use crate::token::{Operator, Token, TokCtx, TokenType};
+use crate::utils::vec_to_string;
 use mvutils::print::{Col, Fmt};
 use std::fmt;
 use std::fmt::{Debug, Display, Formatter};
@@ -113,6 +114,7 @@ pub enum ParseErrType {
     AmbiguousType(String),
     IllegalParamCount(&'static str, String, usize, usize),
     MismatchedParam(&'static str, String, usize, Type, Type),
+    MismatchedBuiltinFnParam(&'static str, String, usize, Vec<Type>, Type),
     TetrahedronReturnMismatch(Type, Type),
     NotAVariable,
     CannotShorthandOp(Type),
@@ -378,6 +380,10 @@ impl ParseErrType {
             ParseErrType::MismatchedParam(ty, f, idx, expected, got) => {
                 format!("illegal param type at index {idx} for {ty} `{f}`, expected a value of type `{expected}` but got `{got}`")
             }
+            ParseErrType::MismatchedBuiltinFnParam(ty, f, idx, expected, got) => {
+                let e = vec_to_string(expected);
+                format!("illegal param type at index {idx} for {ty} `{f}`, expected one of {e} but got `{got}`")
+            }
             ParseErrType::TetrahedronReturnMismatch(yes, no) => {
                 format!("mismatched types in tetrahedron operator 😱🚨❗: truthy branch returned `{yes}`, but falsy branch returned `{no}`")
             }
@@ -485,6 +491,7 @@ impl ParseErrType {
             ParseErrType::AmbiguousType(_) => "ambiguously typed variable".to_string(),
             ParseErrType::IllegalParamCount(_, _, _, _) => "illegal function call".to_string(),
             ParseErrType::MismatchedParam(_, _, _, _, _) => "illegal param type".to_string(),
+            ParseErrType::MismatchedBuiltinFnParam(_, _, _, _, _) => "illegal param type".to_string(),
             ParseErrType::TetrahedronReturnMismatch(_, _) => "illegal tetrahedron use".to_string(),
             ParseErrType::NotAVariable => "not a varilable reference".to_string(),
             ParseErrType::CannotShorthandOp(_) => "illegal modification operator".to_string(),

@@ -81,9 +81,11 @@ impl<I: Iterator<Item = char>> Parser<I> {
             Keyword::Yield => self.parse_yield(),
             Keyword::Break => Ok(Stmt::Break(BreakStmt {
                 break_tkn: self.unwrap_next()?.ctx,
+                semi_tkn: self.expect_semi()?.ctx,
             })),
             Keyword::Continue => Ok(Stmt::Continue(ContinueStmt {
-                continue_tkn: self.unwrap_next()?.ctx
+                continue_tkn: self.unwrap_next()?.ctx,
+                semi_tkn: self.expect_semi()?.ctx,
             })),
             _ => {
                 let tk = self.unwrap_next()?.ctx;
@@ -299,7 +301,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
     }
 
     pub fn parse_extension(&mut self) -> parser::Result<Stmt> {
-        self.expect_next(Te!(extension))?;
+        let tkn = self.expect_next(Te!(extension))?;
         let extension = self.expect_ident()?;
         let mods = self.parse_mods()?;
 
@@ -311,6 +313,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
             mods: res,
             extension,
             semi_tkn: self.expect_semi()?.ctx,
+            extension_tkn: tkn.ctx,
         }.into())
     }
 

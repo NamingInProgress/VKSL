@@ -45,12 +45,14 @@ pub enum UniformType {
 
 #[derive(Clone, Debug)]
 pub struct BreakStmt {
-    pub break_tkn: TokCtx
+    pub break_tkn: TokCtx,
+    pub semi_tkn: TokCtx,
 }
 
 #[derive(Clone, Debug)]
 pub struct ContinueStmt {
-    pub continue_tkn: TokCtx
+    pub continue_tkn: TokCtx,
+    pub semi_tkn: TokCtx,
 }
 
 #[derive(Clone, Debug)]
@@ -162,6 +164,7 @@ pub struct ExtensionStmt {
     pub mods: ResMods,
     pub extension: Ident,
     pub semi_tkn: TokCtx,
+    pub extension_tkn: TokCtx
 }
 
 #[derive(Clone, Debug)]
