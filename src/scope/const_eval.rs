@@ -337,7 +337,7 @@ impl<'compiler> ConstEval<'compiler> {
                 Ok(Type::Tuple(t))
             }
             Type::Void => Ok(Type::Void),
-            Type::Never => unreachable!(),
+            Type::Never | Type::Unknown => unreachable!(),
         }
     }
 

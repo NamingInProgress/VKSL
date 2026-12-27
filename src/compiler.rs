@@ -1,7 +1,7 @@
 use crate::args::VkslCompilerOptions;
 use crate::parser;
 use crate::parser::Parser;
-use crate::parser::ast::{IncludeFlavour, IncludeStmt};
+use crate::parser::ast::{ExtensionStmt, IncludeFlavour, IncludeStmt};
 use crate::parser::err::{ParseErr, ParseErrType};
 use crate::scope::type_res::ITypeResolver;
 use crate::scope::{const_eval, name_res, struct_res};
@@ -12,6 +12,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::PathBuf;
 use std::sync::Arc;
+use mvutils::utils::TetrahedronOp;
 use mvutils::version::Version;
 use crate::scope::const_eval::ConstEval;
 
@@ -27,7 +28,8 @@ pub const VERSION: Version = Version::new(0, 0, 1, 0);
 pub struct VkslCompiler {
     pub options: VkslCompilerOptions,
     pub included: HashSet<PathBuf>,
-    pub queue: VecDeque<PathBuf>
+    pub queue: VecDeque<PathBuf>,
+    pub extensions: Vec<ExtensionStmt>,
 }
 
 impl VkslCompiler {
@@ -36,6 +38,7 @@ impl VkslCompiler {
             options,
             included: HashSet::new(),
             queue: VecDeque::new(),
+            extensions: vec![],
         }
     }
 
@@ -52,6 +55,20 @@ impl VkslCompiler {
             let (mut extra_structs, mut extra_ast) = self.process_file(next)?;
             structs.append(&mut extra_structs);
             ast.append(&mut extra_ast);
+        }
+        
+        for extension in self.extensions.drain(..) {
+            if let Err((e, b)) = self.options.features.set(&extension.extension.val, extension.value) {
+                return Err(ParseErr {
+                    ty: ParseErrType::ExtensionErr(e),
+                    ctx: b.yn(extension.value_tkn, extension.extension.tkn),
+                    hint: Some(b.yn("consider removing conflicting duplicate `extension` statement", "consider removing non-existing `extension` statement").to_string()),
+                })
+            }
+        }
+
+        if self.options.features.force_unsupported_functions.state(false) {
+            eprintln!("WARNING: `force_unsupported_functions` is enabled, this will assume you know what you are doing, you must always save the result of these function calls into a variable with a known type!");
         }
 
         structs.append(&mut ast);
@@ -87,7 +104,8 @@ impl VkslCompiler {
         File::open(path.clone()).map_err(Self::io_err)?.read_to_string(&mut buffer).map_err(Self::io_err)?;
         let tokens = Tokenizer::new(buffer.chars(), Some(path));
         let parser = Parser::new(tokens);
-        let (structs, ast, includes) = parser.parse()?;
+        let (structs, ast, includes, mut extensions) = parser.parse()?;
+        self.extensions.append(&mut extensions);
 
         self.process_includes(includes, parent_dir)?;
 

@@ -8,7 +8,6 @@ use mvutils_proc_macro::TryFromString;
 use std::fmt;
 use std::fmt::{Display, Formatter};
 use crate::parser::err::ParseErrType;
-use crate::scope::ast::ty::PrimitiveRef;
 
 #[derive(Clone, Debug)]
 pub enum Type {
@@ -479,6 +478,37 @@ impl PrimitiveType {
             PrimitiveType::UVec4 => Some(4),
 
             _ => None
+        }
+    }
+
+    pub fn component_ty(&self) -> PrimitiveType {
+        match self {
+            PrimitiveType::Bool | PrimitiveType::BVec2 | PrimitiveType::BVec3 | PrimitiveType::BVec4 => PrimitiveType::Bool,
+            PrimitiveType::Int | PrimitiveType::IVec2 | PrimitiveType::IVec3 | PrimitiveType::IVec4 => PrimitiveType::Int,
+            PrimitiveType::UInt | PrimitiveType::UVec2 | PrimitiveType::UVec3 | PrimitiveType::UVec4 => PrimitiveType::UInt,
+            PrimitiveType::F32 | PrimitiveType::Vec2 | PrimitiveType::Vec3 | PrimitiveType::Vec4 => PrimitiveType::F32,
+            PrimitiveType::F64 | PrimitiveType::DVec2 | PrimitiveType::DVec3 | PrimitiveType::DVec4 => PrimitiveType::F64,
+
+            PrimitiveType::Mat2 | PrimitiveType::Mat2x3 | PrimitiveType::Mat2x4 => PrimitiveType::Vec2,
+            PrimitiveType::Mat3 | PrimitiveType::Mat3x2 | PrimitiveType::Mat3x4 => PrimitiveType::Vec3,
+            PrimitiveType::Mat4 | PrimitiveType::Mat4x2 | PrimitiveType::Mat4x3 => PrimitiveType::Vec4,
+
+            PrimitiveType::DMat2 | PrimitiveType::DMat2x3 | PrimitiveType::DMat2x4 => PrimitiveType::DVec2,
+            PrimitiveType::DMat3 | PrimitiveType::DMat3x2 | PrimitiveType::DMat3x4 => PrimitiveType::DVec3,
+            PrimitiveType::DMat4 | PrimitiveType::DMat4x2 | PrimitiveType::DMat4x3 => PrimitiveType::DVec4,
+        }
+    }
+    
+    pub fn matrix_component_ty(&self) -> PrimitiveType {
+        match self {
+            PrimitiveType::Mat2 | PrimitiveType::Mat2x3 | PrimitiveType::Mat2x4 => PrimitiveType::Vec2,
+            PrimitiveType::Mat3 | PrimitiveType::Mat3x2 | PrimitiveType::Mat3x4 => PrimitiveType::Vec3,
+            PrimitiveType::Mat4 | PrimitiveType::Mat4x2 | PrimitiveType::Mat4x3 => PrimitiveType::Vec4,
+
+            PrimitiveType::DMat2 | PrimitiveType::DMat2x3 | PrimitiveType::DMat2x4 => PrimitiveType::DVec2,
+            PrimitiveType::DMat3 | PrimitiveType::DMat3x2 | PrimitiveType::DMat3x4 => PrimitiveType::DVec3,
+            PrimitiveType::DMat4 | PrimitiveType::DMat4x2 | PrimitiveType::DMat4x3 => PrimitiveType::DVec4,
+            t => *t,
         }
     }
 

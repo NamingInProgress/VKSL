@@ -114,14 +114,19 @@ pub enum ParseErrType {
     AmbiguousType(String),
     IllegalParamCount(&'static str, String, usize, usize),
     MismatchedParam(&'static str, String, usize, Type, Type),
-    MismatchedBuiltinFnParam(&'static str, String, usize, Vec<Type>, Type),
+    MismatchedBuiltinFnParam(String, usize, Vec<Type>, Type),
+    MismatchedConstructorParam(String, PrimitiveType, PrimitiveType),
+    MismatchedConstructorParamButStupider(String, PrimitiveType, PrimitiveType),
+    BuiltinConstructorOverflow(String, usize, usize),
     TetrahedronReturnMismatch(Type, Type),
     NotAVariable,
     CannotShorthandOp(Type),
     IllegalAccessFunctionCall,
     NotMutable(String),
     MaybeUninit(String),
+    ExtensionErr(String),
     CompilerVersionAlpha,
+    TypeAnnotationsNeeded,
 }
 
 impl ParseErrType {
@@ -380,9 +385,18 @@ impl ParseErrType {
             ParseErrType::MismatchedParam(ty, f, idx, expected, got) => {
                 format!("illegal param type at index {idx} for {ty} `{f}`, expected a value of type `{expected}` but got `{got}`")
             }
-            ParseErrType::MismatchedBuiltinFnParam(ty, f, idx, expected, got) => {
+            ParseErrType::MismatchedBuiltinFnParam(f, idx, expected, got) => {
                 let e = vec_to_string(expected);
-                format!("illegal param type at index {idx} for {ty} `{f}`, expected one of {e} but got `{got}`")
+                format!("illegal param type at index {idx} for builtin function `{f}`, expected one of {e} but got `{got}`")
+            }
+            ParseErrType::MismatchedConstructorParam(f, expected, got) => {
+                format!("illegal component type in parameter of constructor for `{f}`, expected `{expected}` but got `{got}`")
+            }
+            ParseErrType::MismatchedConstructorParamButStupider(f, expected, got) => {
+                format!("illegal component type in parameter of constructor for `{f}`, expected a type castable to `{expected}` but got `{got}`")
+            }
+            ParseErrType::BuiltinConstructorOverflow(f, expected, got) => {
+                format!("illegal component count in parameters of constructor for `{f}`, expected `{expected}` but got `{got}`")
             }
             ParseErrType::TetrahedronReturnMismatch(yes, no) => {
                 format!("mismatched types in tetrahedron operator 😱🚨❗: truthy branch returned `{yes}`, but falsy branch returned `{no}`")
@@ -401,6 +415,12 @@ impl ParseErrType {
             }
             ParseErrType::MaybeUninit(name) => {
                 format!("variable `{name}` may not have been initialized")
+            }
+            ParseErrType::ExtensionErr(e) => {
+                e.clone()
+            }
+            ParseErrType::TypeAnnotationsNeeded => {
+                "type annotations needed for variable that takes output from an unsupported function using the unstable `force_unsupported_functions` feature".to_string()
             }
             ParseErrType::CompilerVersionAlpha => {
                 "sad as it may be, the compiler is still in alpha and we do not support everything we should yet".to_string()
@@ -491,13 +511,18 @@ impl ParseErrType {
             ParseErrType::AmbiguousType(_) => "ambiguously typed variable".to_string(),
             ParseErrType::IllegalParamCount(_, _, _, _) => "illegal function call".to_string(),
             ParseErrType::MismatchedParam(_, _, _, _, _) => "illegal param type".to_string(),
-            ParseErrType::MismatchedBuiltinFnParam(_, _, _, _, _) => "illegal param type".to_string(),
+            ParseErrType::MismatchedBuiltinFnParam(_, _, _, _) => "illegal param type".to_string(),
+            ParseErrType::MismatchedConstructorParam(_, _, _) => "illegal component type".to_string(),
+            ParseErrType::MismatchedConstructorParamButStupider(_, _, _) => "illegal component type".to_string(),
+            ParseErrType::BuiltinConstructorOverflow(_, _, _) => "illegal component count".to_string(),
             ParseErrType::TetrahedronReturnMismatch(_, _) => "illegal tetrahedron use".to_string(),
             ParseErrType::NotAVariable => "not a varilable reference".to_string(),
             ParseErrType::CannotShorthandOp(_) => "illegal modification operator".to_string(),
             ParseErrType::IllegalAccessFunctionCall => "illegal access function call".to_string(),
             ParseErrType::NotMutable(_) => "illicit modification".to_string(),
             ParseErrType::MaybeUninit(_) => "MaybeUninit::uninit()".to_string(),
+            ParseErrType::ExtensionErr(_) => "illegal extension".to_string(),
+            ParseErrType::TypeAnnotationsNeeded => "missing type annotation".to_string(),
             ParseErrType::CompilerVersionAlpha => "be excited for the update!".to_string(),
         }
     }

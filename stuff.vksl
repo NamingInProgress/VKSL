@@ -36,6 +36,8 @@
 //    outColor.z = point.abs();
 //}
 
+extension force_unsupported_functions enable;
+
 struct TestStruct {
     a: int;
     b: f32;
@@ -94,6 +96,8 @@ fn b() {
 
     let a: vec2 = (1.0) <- 1.0;
     let b: (f32) = 1.0 |> ();
+
+    let test3: vec4 = texture2D(10);
 
     let c: (vec4 mat4) = test <- TEST_MAT;
 

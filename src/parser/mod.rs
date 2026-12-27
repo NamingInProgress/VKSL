@@ -5,7 +5,7 @@ use crate::token::{Literal, TokCtx, Token, TokenType};
 use crate::token;
 use err::TokenExpectation::*;
 use ast::Ast;
-use crate::parser::ast::IncludeStmt;
+use crate::parser::ast::{ExtensionStmt, IncludeStmt, StructStmt};
 
 pub mod err;
 pub mod expr;
@@ -23,6 +23,7 @@ pub struct Parser<I: Iterator<Item = char>> {
     structs: Vec<Stmt>,
     defs: Vec<Stmt>,
     includes: Vec<IncludeStmt>,
+    extensions: Vec<ExtensionStmt>,
 }
 
 impl<I: Iterator<Item = char>> Parser<I> {
@@ -32,22 +33,25 @@ impl<I: Iterator<Item = char>> Parser<I> {
             structs: vec![],
             defs: vec![],
             includes: vec![],
+            extensions: vec![],
         }
     }
 
-    pub fn parse(mut self) -> Result<(Ast, Ast, Vec<IncludeStmt>)> {
+    pub fn parse(mut self) -> Result<(Ast, Ast, Vec<IncludeStmt>, Vec<ExtensionStmt>)> {
         while let Some(_) = self.peek_token()? {
             let s = self.parse_stmt(true)?;
             if let Stmt::Include(i) = s {
                 self.includes.push(i);
             } else if let Stmt::Struct(s) = s {
                 self.structs.push(Stmt::Struct(s));
+            } else if let Stmt::Extension(e) = s {
+                self.extensions.push(e);
             } else {
                 self.defs.push(s);
             }
         }
 
-        Ok((self.structs, self.defs, self.includes))
+        Ok((self.structs, self.defs, self.includes, self.extensions))
     }
 
     fn expect_next(&mut self, expected: Vec<TokenExpectation>) -> Result<Token> {

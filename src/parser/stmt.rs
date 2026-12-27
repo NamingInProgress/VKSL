@@ -301,19 +301,16 @@ impl<I: Iterator<Item = char>> Parser<I> {
     }
 
     pub fn parse_extension(&mut self) -> parser::Result<Stmt> {
-        let tkn = self.expect_next(Te!(extension))?;
+        let extension_tkn = self.expect_next(Te!(extension))?.ctx;
         let extension = self.expect_ident()?;
-        let mods = self.parse_mods()?;
-
-        let res = self.validate_mods(mods, ModsUsage::default()
-            .with_rule("extension", ModRule::Either(vec![Modifier::Enable, Modifier::Require, Modifier::Warn, Modifier::Disable]))
-        )?;
+        let value = self.expect_next(Te![enable disable])?;
+        self.expect_semi()?;
 
         Ok(ExtensionStmt {
-            mods: res,
+            value: value.ty == T![enable],
+            value_tkn: value.ctx,
             extension,
-            semi_tkn: self.expect_semi()?.ctx,
-            extension_tkn: tkn.ctx,
+            extension_tkn,
         }.into())
     }
 

@@ -103,6 +103,67 @@ impl VkslCompilerOptimizationOptions {
     }
 }
 
+#[derive(Debug, Copy, Clone, Default)]
+pub enum FeatureState {
+    #[default]
+    Default,
+    Enable,
+    Disable
+}
+
+impl FeatureState {
+    pub fn set(&mut self, value: bool) {
+        *self = if value { FeatureState::Enable } else { FeatureState::Disable };
+    }
+    
+    pub fn try_set(&mut self, value: bool) -> Result<(), String> {
+        match self {
+            FeatureState::Default => {
+                self.set(value);
+                Ok(())
+            },
+            FeatureState::Enable => {
+                if !value {
+                    Err("attempted to disable a feature that has previously been explicitly enabled".to_string())
+                } else { Ok(()) }
+            }
+            FeatureState::Disable => {
+                if !value {
+                    Err("attempted to enable a feature that has previously been explicitly disabled".to_string())
+                } else { Ok(()) }
+            }
+        }
+    }
+    
+    pub fn state(&self, default: bool) -> bool {
+        match self {
+            FeatureState::Default => default,
+            FeatureState::Enable => true,
+            FeatureState::Disable => false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct VkslCompilerFeatures {
+    // glsl/spriv stuff
+    pub double: FeatureState,
+
+    // vksl specific
+    /// Even if we dont do type res for a function, say fuck it and pass the params into SPIR-V and pray for the best
+    pub force_unsupported_functions: FeatureState,
+}
+
+impl VkslCompilerFeatures {
+    pub fn set(&mut self, option: &str, value: bool) -> Result<(), (String, bool)> {
+        match option {
+            "long_floats" => self.double.try_set(value),
+            "force_unsupported_functions" => self.force_unsupported_functions.try_set(value),
+            _ => return Err((format!("Unknown optimization: {}", option), false))
+        }.map_err(|e| (format!("extension `{option}`: {e}"), true))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct VkslCompilerOptions {
     pub input: PathBuf,
@@ -111,6 +172,7 @@ pub struct VkslCompilerOptions {
 
     pub warnings: VkslCompilerWarningOptions,
     pub optimization: VkslCompilerOptimizationOptions,
+    pub features: VkslCompilerFeatures,
 
     pub emit_ir: bool,
 }
@@ -128,6 +190,7 @@ impl VkslCompilerOptions {
 
             warnings: VkslCompilerWarningOptions::default(),
             optimization: VkslCompilerOptimizationOptions::O0(),
+            features: VkslCompilerFeatures::default(),
             emit_ir: false,
         };
 

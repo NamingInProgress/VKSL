@@ -463,7 +463,7 @@ impl<'compiler> ITypeResolver<'compiler> {
                             sym.ty = Some(Type::Never);
                             return Ok(());
                         } else if let Some(expected) = sym.ty.as_ref() {
-                            if &ty != expected {
+                            if &ty != expected && !matches!(ty, Type::Unknown) {
                                 return Err(ParseErr {
                                     ty: ParseErrType::MismatchedTypes(sym.name.val.clone(), expected.clone(), ty.clone()),
                                     ctx: sym.eq_tkn.clone().unwrap(),
@@ -471,6 +471,13 @@ impl<'compiler> ITypeResolver<'compiler> {
                                 });
                             }
                         } else {
+                            if matches!(ty, Type::Unknown) {
+                                return Err(ParseErr {
+                                    ty: ParseErrType::TypeAnnotationsNeeded,
+                                    ctx: sym.name.tkn.clone(),
+                                    hint: Some("Functions called using the `force_unsupported_functions` feature do not have known types".to_string()),
+                                });
+                            }
                             sym.ty = Some(ty);
                         }
                     });
@@ -494,7 +501,7 @@ impl<'compiler> ITypeResolver<'compiler> {
                         }
 
                         let expected = sym.ty.as_ref().unwrap();
-                        if &ty != expected {
+                        if &ty != expected && !matches!(ty, Type::Unknown) {
                             return Err(ParseErr {
                                 ty: ParseErrType::MismatchedTypes(sym.name.val.clone(), expected.clone(), ty.clone()),
                                 ctx: sym.eq_tkn.clone().unwrap(),
@@ -527,7 +534,6 @@ impl<'compiler> ITypeResolver<'compiler> {
 
             // skipped yay! (actually not i have to do typechecks)
             // TODO: check types are valid for spriv
-            Stmt::Extension(_) => {}
             Stmt::Input(_) => {}
             Stmt::Output(_) => {}
             Stmt::Provide(_) => {}
@@ -724,114 +730,6 @@ impl<'compiler> ITypeResolver<'compiler> {
 
                 Ok((ty, ExprFlavour::Temp))
             }
-            Expr::BuiltinFnCall(b) => {
-                let mut args = Vec::with_capacity(b.args.len());
-                let mut components = Vec::with_capacity(b.args.len());
-
-                let mut exterminate = false;
-
-                for (mut arg, tkn) in b.args.drain(..) {
-                    let (ty, _) = self.handle_expr(&mut arg, scope)?;
-                    if matches!(ty, Type::Never) {
-                        exterminate = true;
-                        args.push((arg, tkn));
-                        break;
-                    }
-
-                    components.push((ty, arg.merge_and_full()));
-                    args.push((arg, tkn));
-                }
-
-                macro_rules! exterminate {
-                    () => {{
-                        if exterminate {
-                            *expr = Expr::Block(BlockExpr {
-                                open_tkn: TokCtx::empty(),
-                                scope: scope.clone(),
-                                stmts: args.into_iter().map(|(expr, _)| Stmt::Expr(ExprStmt { expr, semi_tkn: TokCtx::empty() })).collect(),
-                                close_tkn: TokCtx::empty(),
-                                ty: Some(Type::Never),
-                            });
-                            return Ok((Type::Never, ExprFlavour::Lit));
-                        }
-                        
-                        b.args = args;
-                    }}
-                }
-
-                // b.open_tkn.t
-                macro_rules! fn_1p {
-                    (
-                        $r:expr,
-                        ($($bt:ident),*),
-                        ($($pm:ident),*)
-                    ) => {{
-                        if b.args.is_empty() {
-                            return Err(ParseErr {
-                                ty: ParseErrType::IllegalParamCount("builtin function", b.function.to_string(), 1, b.args.len()),
-                                ctx: b.close_tkn.clone(),
-                                hint: Some("consider adding the missing parameters".to_string()),
-                            });
-                        } else if b.args.len() > 1 {
-                            return Err(ParseErr {
-                                ty: ParseErrType::IllegalParamCount("builtin function", b.function.to_string(), 1, b.args.len()),
-                                ctx: b.args[1].0.merge_and_full(),
-                                hint: Some("consider removing trailing parameters".to_string()),
-                            });
-                        }
-                        
-                        exterminate!();
-                        
-                        match (&components[0].0) {
-                            Type::Builtin(r) => {
-                                match r.ty {
-                                    $(
-                                        BuiltinType::$bt => {
-                                            Ok(if let Some(r) = $r { r } else { BuiltinType::$bt.into() })
-                                        },
-                                    )*
-                                    _ => {
-                                        panic!()
-                                    }
-                                }
-                            }
-                            Type::Primitive(r) => {
-                                match r.ty {
-                                    $(
-                                        PrimitiveType::$pm => {
-                                            Ok(if let Some(r) = $r { r } else { PrimitiveType::$pm.into() })
-                                        },
-                                    )*
-                                    _ => {
-                                        panic!()
-                                    }
-                                }
-                            }
-                            _ => {
-                                todo!()
-                                // return Err(ParseErr {
-                                //     ty: ParseErrType::MismatchedParam("builtin function", b.function.to_string(), 0, param.ty.clone(), components[idx].clone()),
-                                //     ctx: b.close_tkn.clone(),
-                                //     hint: Some(format!("consider changing the type of the parameter to be {}", param.ty)),
-                                // })
-                            }
-                        }
-                    }}
-                }
-
-                let ty = match b.function {
-                    BuiltinFn::Bool => {
-                        todo!()
-                    }
-                    BuiltinFn::Radians => {
-                        fn_1p!(None::<Type>, (), (F32, F64, Int, UInt, Vec2, DVec2, IVec2, UVec2, Vec3, DVec3, IVec3, UVec3, Vec4, DVec4, IVec4, UVec4))?
-                    }
-                    _ => todo!()
-                };
-
-                b.ty = Some(ty.clone());
-                Ok((ty, ExprFlavour::Temp))
-            }
             Expr::Access(a) => {
                 let (parent, flavour) = self.handle_expr(&mut a.parent, scope)?;
                 if matches!(parent, Type::Never) {
@@ -910,7 +808,6 @@ impl<'compiler> ITypeResolver<'compiler> {
                 }
 
             }
-
             Expr::Variable(v) => {
                 if let Some(res) = symbol!((scope => v.ident.symbol) try as Variable, sym => {
                     if !sym.initialized {
@@ -938,9 +835,842 @@ impl<'compiler> ITypeResolver<'compiler> {
                     Ok((sym.ty.clone(), ExprFlavour::Var))
                 })
             }
+
             Expr::Literal(l) => {
                 l.ty = Some(l.lit.ty());
                 Ok((l.lit.ty(), ExprFlavour::Lit))
+            }
+            // the following 1k lines of code are held together by hopes and dreams and useless macros
+            Expr::BuiltinFnCall(b) => {
+                // TODO: this code is an utter mess and absolute dogshit, at least move to a different function
+                let mut args = Vec::with_capacity(b.args.len());
+                let mut components = Vec::with_capacity(b.args.len());
+
+                let mut exterminate = false;
+
+                for (mut arg, tkn) in b.args.drain(..) {
+                    let (ty, _) = self.handle_expr(&mut arg, scope)?;
+                    if matches!(ty, Type::Never) {
+                        exterminate = true;
+                        args.push((arg, tkn));
+                        break;
+                    }
+
+                    components.push((ty, arg.merge_and_full()));
+                    args.push((arg, tkn));
+                }
+
+                macro_rules! exterminate {
+                    () => {{
+                        if exterminate {
+                            *expr = Expr::Block(BlockExpr {
+                                open_tkn: TokCtx::empty(),
+                                scope: scope.clone(),
+                                stmts: args.into_iter().map(|(expr, _)| Stmt::Expr(ExprStmt { expr, semi_tkn: TokCtx::empty() })).collect(),
+                                close_tkn: TokCtx::empty(),
+                                ty: Some(Type::Never),
+                            });
+                            return Ok((Type::Never, ExprFlavour::Lit));
+                        }
+                        
+                        b.args = args;
+                    }}
+                }
+
+                macro_rules! check_arg_count {
+                    ($min:literal, $max:literal) => {{
+                        if b.args.len() < $min {
+                            return Err(ParseErr {
+                                ty: ParseErrType::IllegalParamCount("builtin function", b.function.to_string(), $min, b.args.len()),
+                                ctx: b.close_tkn.clone(),
+                                hint: Some("consider adding the missing parameters".to_string()),
+                            });
+                        } else if b.args.len() > $max {
+                            return Err(ParseErr {
+                                ty: ParseErrType::IllegalParamCount("builtin function", b.function.to_string(), $max, b.args.len()),
+                                ctx: b.args[$max].0.merge_and_full(),
+                                hint: Some("consider removing trailing parameters".to_string()),
+                            });
+                        }
+                        
+                        exterminate!();
+                    }};
+                    ($val:literal) => {
+                        check_arg_count!($val, $val)
+                    }
+                }
+
+                macro_rules! check_nth_param {
+                    (
+                        $n:literal,
+                        $r:expr,
+                        ($($bt:ident),*),
+                        ($($pm:ident),*),
+                        ($(($($ct:ident),*)),*)
+                    ) => {{
+                        let (component, token) = &(components[$n]);
+                        match (component) {
+                            Type::Builtin(r) => {
+                                match r.ty {
+                                    $(
+                                        BuiltinType::$bt => {
+                                            Ok(if let Some(r) = $r { r } else { BuiltinType::$bt.into() })
+                                        },
+                                    )*
+                                    _ => {
+                                        return Err(ParseErr {
+                                            ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), $n, vec![$(BuiltinType::$bt.into(),)*], components[$n].0.clone()),
+                                            ctx: token.clone(),
+                                            hint: Some("consider changing the type of the parameter to be one of the listed".to_string()),
+                                        })
+                                    }
+                                }
+                            }
+                            Type::Primitive(r) => {
+                                match r.ty {
+                                    $(
+                                        PrimitiveType::$pm => {
+                                            Ok(if let Some(r) = $r { r } else { PrimitiveType::$pm.into() })
+                                        },
+                                    )*
+                                    $(
+                                        $(
+                                            PrimitiveType::$ct => {
+                                                Ok(PrimitiveType::$pm.into())
+                                            },
+                                        )*
+                                    )*
+                                    _ => {
+                                        return Err(ParseErr {
+                                            ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), $n, vec![$(PrimitiveType::$pm.into(),)*], components[$n].0.clone()),
+                                            ctx: token.clone(),
+                                            hint: Some("consider changing the type of the parameter to be one of the listed".to_string()),
+                                        })
+                                    }
+                                }
+                            }
+                            _ => {
+                                return Err(ParseErr {
+                                    ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), $n, vec![$(PrimitiveType::$pm.into(),)*], components[$n].0.clone()),
+                                    ctx: token.clone(),
+                                    hint: Some("consider changing the type of the parameter to be one of the listed".to_string()),
+                                })
+                            }
+                        }
+                    }}
+                }
+
+                // b.open_tkn.t
+                macro_rules! fn_1p {
+                    (
+                        $r:expr,
+                        ($($pm:ident),*),
+                        ($(($($ct:ident),*)),*)
+                    ) => {{
+                        check_arg_count!(1);
+                        
+                        let r = check_nth_param!(0, $r, (), ($($pm),*), ($(($($ct),*)),*))?;
+                        r
+                    }}
+                }
+
+                macro_rules! fn_1p_o {
+                    (
+                        $r:expr,
+                        ($($pm:ident),*),
+                        ($(($($ct:ident),*)),*),
+                        ($($opm:ident),*)
+                    ) => {{
+                        check_arg_count!(1);
+                        
+                        let r = check_nth_param!(0, $r, (), ($($pm),*), ($(($($ct),*)),*))?;
+                        
+                        match &r {
+                            Type::Primitive(t) => {
+                                match t.ty {
+                                    $(
+                                        PrimitiveType::$pm => PrimitiveType::$opm.into(),
+                                    )*
+                                    _ => unsafe { unreachable_unchecked() },
+                                }
+                            },
+                            _ => unsafe { unreachable_unchecked() }
+                        }
+                    }}
+                }
+
+                macro_rules! fn_1p_match_private_parts {
+                    (
+                        $r:expr,
+                        ($($pm:ident),*),
+                        ($(($($ct:ident),*)),*)
+                    ) => {{
+                        check_arg_count!(1);
+                        
+                        let r = check_nth_param!(0, $r, (), ($($pm),*), ($(($($ct),*)),*))?;
+                        if let Some(ro) = $r { 
+                            if let Type::Primitive(s) = ro && let Type::Primitive(s2) = r {
+                                PrimitiveType::from_parts(s.ty.primitive_ty(), Some(s2.ty.outer_dim()), None).into()
+                            } else { r }
+                        } else { r }
+                    }}
+                }
+
+                macro_rules! fn_2p {
+                    (
+                        $r:expr,
+                        ($($pm1:ident),*),
+                        ($($pm2:ident),*),
+                        ($(($($ct:ident),*)),*)
+                    ) => {{
+                        check_arg_count!(2);
+                        
+                        let p1 = check_nth_param!(0, $r, (), ($($pm1),*), ($(($($ct),*)),*))?;
+                        let p2 = check_nth_param!(1, $r, (), ($($pm2),*), ($(($($ct),*)),*))?;
+                        
+                        if p1 != p2 {
+                            return Err(ParseErr {
+                                ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), 1, vec![p1], components[1].0.clone()),
+                                ctx: components[1].1.clone(),
+                                hint: Some("consider changing the second parameter type to match the first".to_string()),
+                            })
+                        }
+                        
+                        p1
+                    }}
+                }
+                
+                macro_rules! fn_2p_rvec {
+                    (
+                        $r:ident,
+                        ($($pm1:ident),*),
+                        ($($pm2:ident),*),
+                        ($(($($ct:ident),*)),*)
+                    ) => {{
+                        check_arg_count!(2);
+                        
+                        let p1 = check_nth_param!(0, None::<Type>, (), ($($pm1),*), ($(($($ct),*)),*))?;
+                        let p2 = check_nth_param!(1, None::<Type>, (), ($($pm2),*), ($(($($ct),*)),*))?;
+                        
+                        if p1 != p2 {
+                            return Err(ParseErr {
+                                ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), 1, vec![p1], components[1].0.clone()),
+                                ctx: components[1].1.clone(),
+                                hint: Some("consider changing the second parameter type to match the first".to_string()),
+                            })
+                        }
+                        
+                        if let Type::Primitive(s2) = p1 {
+                            PrimitiveType::from_parts(PrimitivePrimitiveType::$r, Some(s2.ty.outer_dim()), None).into()
+                        } else { p1 }
+                    }}
+                }
+
+                macro_rules! fn_3p {
+                    (
+                        $r:expr,
+                        ($($pm1:ident),*),
+                        ($($pm2:ident),*),
+                        ($($pm3:ident),*),
+                        ($(($($ct:ident),*)),*)
+                    ) => {{
+                        check_arg_count!(2);
+                        
+                        let p1 = check_nth_param!(0, $r, (), ($($pm1),*), ($(($($ct),*)),*))?;
+                        let p2 = check_nth_param!(1, $r, (), ($($pm2),*), ($(($($ct),*)),*))?;
+                        let p3 = check_nth_param!(2, $r, (), ($($pm3),*), ($(($($ct),*)),*))?;
+                        
+                        if p1 != p2 {
+                            return Err(ParseErr {
+                                ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), 1, vec![p1], components[1].0.clone()),
+                                ctx: components[1].1.clone(),
+                                hint: Some("consider changing the second parameter type to match the first".to_string()),
+                            })
+                        }
+                        
+                        if p2 != p3 {
+                            return Err(ParseErr {
+                                ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), 2, vec![p1], components[2].0.clone()),
+                                ctx: components[2].1.clone(),
+                                hint: Some("consider changing the third parameter type to match the first".to_string()),
+                            })
+                        }
+                        
+                        p1
+                    }}
+                }
+
+                macro_rules! fn_2p_2d {
+                    (
+                        $r:expr,
+                        ($($pm1:ident),*),
+                        ($($pm2:ident),*),
+                        ($(($($ct:ident),*)),*),
+                        ($($opm2:ident),*)
+                    ) => {{
+                        check_arg_count!(2);
+    
+                        let p1 = check_nth_param!(0, $r, (), ($($pm1),*), ($(($($ct),*)),*))?;
+                        let p2 = check_nth_param!(1, $r, (), ($($pm2),*), ($(($($ct),*)),*))?;
+    
+                        if p1 != p2 {
+                            match &p2 {
+                                Type::Primitive(t) => {
+                                    match t.ty {
+                                        $(
+                                            PrimitiveType::$opm2 => {},
+                                        )*
+                                        _ => {
+                                            return Err(ParseErr {
+                                                ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), 1, vec![p1, $(PrimitiveType::$opm2.into(),)*], components[1].0.clone()),
+                                                ctx: components[1].1.clone(),
+                                                hint: Some("consider changing the second parameter type to match any of the listed".to_string()),
+                                            })
+                                        }
+                                    }
+                                },
+                                _ => {
+                                    return Err(ParseErr {
+                                        ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), 1, vec![p1, $(PrimitiveType::$opm2.into(),)*], components[1].0.clone()),
+                                        ctx: components[1].1.clone(),
+                                        hint: Some("consider changing the second parameter type to match any of the listed".to_string()),
+                                    })
+                                }
+                            }
+                        }
+    
+                        p1
+                    }}
+                }
+
+                macro_rules! fn_2p_1d {
+                    (
+                        $r:expr,
+                        ($($pm1:ident),*),
+                        ($($pm2:ident),*),
+                        ($(($($ct:ident),*)),*),
+                        ($($opm1:ident),*)
+                    ) => {{
+                        check_arg_count!(2);
+    
+                        let p1 = check_nth_param!(0, $r, (), ($($pm1),*), ($(($($ct),*)),*))?;
+                        let p2 = check_nth_param!(1, $r, (), ($($pm2),*), ($(($($ct),*)),*))?;
+    
+                        if p1 != p2 {
+                            match &p2 {
+                                Type::Primitive(t) => {
+                                    match t.ty {
+                                        $(
+                                            PrimitiveType::$opm1 => {},
+                                        )*
+                                        _ => {
+                                            return Err(ParseErr {
+                                                ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), 1, vec![p1, $(PrimitiveType::$opm1.into(),)*], components[1].0.clone()),
+                                                ctx: components[1].1.clone(),
+                                                hint: Some("consider changing the second parameter type to match any of the listed".to_string()),
+                                            })
+                                        }
+                                    }
+                                },
+                                _ => {
+                                    return Err(ParseErr {
+                                        ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), 1, vec![p1, $(PrimitiveType::$opm1.into(),)*], components[1].0.clone()),
+                                        ctx: components[1].1.clone(),
+                                        hint: Some("consider changing the second parameter type to match any of the listed".to_string()),
+                                    })
+                                }
+                            }
+                        }
+    
+                        p1
+                    }}
+                }
+
+                macro_rules! fn_3p_23d {
+                    (
+                        $r:expr,
+                        ($($pm1:ident),*),
+                        ($($pm2:ident),*),
+                        ($($pm3:ident),*),
+                        ($(($($ct:ident),*)),*),
+                        ($($opm23:ident),*)
+                    ) => {{
+                        check_arg_count!(3);
+    
+                        let p1 = check_nth_param!(0, $r, (), ($($pm1),*), ($(($($ct),*)),*))?;
+                        let p2 = check_nth_param!(1, $r, (), ($($pm2),*), ($(($($ct),*)),*))?;
+                        let p3 = check_nth_param!(2, $r, (), ($($pm3),*), ($(($($ct),*)),*))?;
+                        
+                        if !(p1 == p2 && p2 == p3) {
+                            match &p2 {
+                                Type::Primitive(t) => {
+                                    match t.ty {
+                                        $(
+                                            PrimitiveType::$opm23 => {},
+                                        )*
+                                        _ => {
+                                            return Err(ParseErr {
+                                                ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), 1, vec![p1, $(PrimitiveType::$opm23.into(),)*], components[2].0.clone()),
+                                                ctx: components[1].1.clone(),
+                                                hint: Some("consider changing the second parameter type to match any of the listed".to_string()),
+                                            })
+                                        }
+                                    }
+                                },
+                                _ => {
+                                    return Err(ParseErr {
+                                        ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), 1, vec![p1, $(PrimitiveType::$opm23.into(),)*], components[2].0.clone()),
+                                        ctx: components[1].1.clone(),
+                                        hint: Some("consider changing the second parameter type to match any of the listed".to_string()),
+                                    })
+                                }
+                            }
+    
+                            if p2 != p3 {
+                                return Err(ParseErr {
+                                    ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), 2, vec![p1, $(PrimitiveType::$opm23.into(),)*], components[2].0.clone()),
+                                    ctx: components[1].1.clone(),
+                                    hint: Some("consider changing the second parameter type to match any of the listed and the second parameter".to_string()),
+                                })
+                            }
+                        }
+    
+                        p1
+                    }}
+                }
+
+                macro_rules! fn_3p_12d {
+                    (
+                        $r:expr,
+                        ($($pm1:ident),*),
+                        ($($pm2:ident),*),
+                        ($($pm3:ident),*),
+                        ($(($($ct:ident),*)),*),
+                        ($($opm12:ident),*)
+                    ) => {{
+                        check_arg_count!(3);
+    
+                        let p1 = check_nth_param!(0, $r, (), ($($pm1),*), ($(($($ct),*)),*))?;
+                        let p2 = check_nth_param!(1, $r, (), ($($pm2),*), ($(($($ct),*)),*))?;
+                        let p3 = check_nth_param!(2, $r, (), ($($pm3),*), ($(($($ct),*)),*))?;
+                        
+                        if !(p1 == p2 && p2 == p3) {
+                            match &p1 {
+                                Type::Primitive(t) => {
+                                    match t.ty {
+                                        $(
+                                            PrimitiveType::$opm12 => {},
+                                        )*
+                                        _ => {
+                                            return Err(ParseErr {
+                                                ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), 0, vec![p1, $(PrimitiveType::$opm12.into(),)*], components[2].0.clone()),
+                                                ctx: components[1].1.clone(),
+                                                hint: Some("consider changing the second parameter type to match any of the listed".to_string()),
+                                            })
+                                        }
+                                    }
+                                },
+                                _ => {
+                                    return Err(ParseErr {
+                                        ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), 0, vec![p1, $(PrimitiveType::$opm12.into(),)*], components[2].0.clone()),
+                                        ctx: components[1].1.clone(),
+                                        hint: Some("consider changing the second parameter type to match any of the listed".to_string()),
+                                    })
+                                }
+                            }
+    
+                            if p1 != p2 {
+                                return Err(ParseErr {
+                                    ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), 1, vec![p1, $(PrimitiveType::$opm12.into(),)*], components[2].0.clone()),
+                                    ctx: components[1].1.clone(),
+                                    hint: Some("consider changing the second parameter type to match any of the listed and the first parameter".to_string()),
+                                })
+                            }
+                        }
+    
+                        p1
+                    }}
+                }
+
+                macro_rules! fn_3p_3d {
+                    (
+                        $r:expr,
+                        ($($pm1:ident),*),
+                        ($($pm2:ident),*),
+                        ($($pm3:ident),*),
+                        ($(($($ct:ident),*)),*),
+                        ($($opm3:ident),*)
+                    ) => {{
+                        check_arg_count!(3);
+    
+                        let p1 = check_nth_param!(0, $r, (), ($($pm1),*), ($(($($ct),*)),*))?;
+                        let p2 = check_nth_param!(1, $r, (), ($($pm2),*), ($(($($ct),*)),*))?;
+                        let p3 = check_nth_param!(2, $r, (), ($($pm3),*), ($(($($ct),*)),*))?;
+    
+                        if p1 != p2 {
+                           return Err(ParseErr {
+                                ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), 1, vec![p1], components[1].0.clone()),
+                                ctx: components[1].1.clone(),
+                                hint: Some("consider changing the second parameter type to match the first".to_string()),
+                            })
+                        }
+                        
+                        match &p3 {
+                            Type::Primitive(t) => {
+                                match t.ty {
+                                    $(
+                                        PrimitiveType::$opm3 => {},
+                                    )*
+                                    _ => {
+                                        return Err(ParseErr {
+                                            ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), 1, vec![p1, $(PrimitiveType::$opm3.into(),)*], components[2].0.clone()),
+                                            ctx: components[1].1.clone(),
+                                            hint: Some("consider changing the second parameter type to match any of the listed".to_string()),
+                                        })
+                                    }
+                                }
+                            },
+                            _ => {
+                                return Err(ParseErr {
+                                    ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), 1, vec![p1, $(PrimitiveType::$opm3.into(),)*], components[2].0.clone()),
+                                    ctx: components[1].1.clone(),
+                                    hint: Some("consider changing the second parameter type to match any of the listed".to_string()),
+                                })
+                            }
+                        }
+                        
+                        if p2 != p3 {
+                            return Err(ParseErr {
+                                ty: ParseErrType::MismatchedBuiltinFnParam(b.function.to_string(), 2, vec![p1, $(PrimitiveType::$opm3.into(),)*], components[2].0.clone()),
+                                ctx: components[1].1.clone(),
+                                hint: Some("consider changing the second parameter type to match any of the listed and the second parameter".to_string()),
+                            })
+                        }
+    
+                        p1
+                    }}
+                }
+
+                // floaty types
+                macro_rules! gentype_1p_nr {
+                    () => {
+                        fn_1p!(None::<Type>, (F32, Vec2, Vec3, Vec4), ((Int, UInt), (IVec2, UVec2), (IVec3, UVec3), (IVec4, UVec4)))
+                    }
+                }
+
+                macro_rules! genfdtype_1p_nr {
+                    () => {
+                        fn_1p!(None::<Type>, (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4), ((Int, UInt), (), (IVec2, UVec2), (), (IVec3, UVec3), (), (IVec4, UVec4), ()))
+                    }
+                }
+
+                macro_rules! genfditype_1p_nr {
+                    () => {
+                        fn_1p!(None::<Type>, (F32, F64, Int, Vec2, DVec2, IVec2, Vec3, DVec3, IVec3, Vec4, DVec4, IVec4), ((), (), (), (), (), (), (), (), (), (), (), ()))
+                    }
+                }
+
+                // additional check for doubly supported functions, if one f64 present -> upcast all to f64
+
+                // floaty + doubly types (+ compiler feature check)
+
+                macro_rules! gentype_2p_nr {
+                    () => {
+                        fn_2p!(None::<Type>,
+                            (F32, Vec2, Vec3, Vec4),
+                            (F32, Vec2, Vec3, Vec4),
+                            ((), (), (), ())
+                        )
+                    }
+                }
+
+                macro_rules! genfdtype_2p_nr {
+                    () => {
+                        fn_2p!(None::<Type>,
+                            (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4),
+                            (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4),
+                            ((), (), (), (), (), (), (), ())
+                        )
+                    }
+                }
+
+                macro_rules! constructor {
+                    (@known $basetype:ident, $len:literal, $out:ident, $f:ident) => {{
+                        check_arg_count!(1, $len);
+
+                        let mut count = 0;
+
+                        for (component, token) in components {
+                            let Type::Primitive(component) = component else { unreachable!() };
+                            let component = component.ty;
+                        
+                            if component.$f() != PrimitiveType::$basetype {
+                                return Err(ParseErr {
+                                    ty: ParseErrType::MismatchedConstructorParam(b.function.to_string(), PrimitiveType::$basetype, component.$f()),
+                                    ctx: token,
+                                    hint: Some("consider changing the type of the parameter to be one of the listed".to_string()),
+                                })
+                            }
+
+                            count += component.outer_dim();
+                        }
+
+                        if count != $len && count != 1 {
+                            return Err(ParseErr {
+                                ty: ParseErrType::BuiltinConstructorOverflow(b.function.to_string(), $len, count),
+                                ctx: b.name_tkn.clone(),
+                                hint: None,
+                            })
+                        }
+
+                        PrimitiveType::$out.into()
+                    }};
+                    (base $ty:ident) => {{
+                        check_arg_count!(1);
+                        
+                        let (component, token) = components.pop().unwrap();
+                        
+                        let Type::Primitive(component) = component else { unreachable!() };
+                        let component = component.ty;
+                        
+                        if component.is_castable(PrimitiveType::$ty) {
+                            return Err(ParseErr {
+                                ty: ParseErrType::MismatchedConstructorParamButStupider(b.function.to_string(), PrimitiveType::$ty, component),
+                                ctx: token,
+                                hint: Some("consider changing the type of the parameter".to_string()),
+                            })
+                        }
+                        
+                        PrimitiveType::$ty.into()
+                    }};
+                    (vec $basetype:ident, $len:literal, $out:ident) => {
+                        constructor!(@known $basetype, $len, $out, component_ty)
+                    };
+                    (mat $basetype:ident, $len:literal, $out:ident) => {
+                        constructor!(@known $basetype, $len, $out, matrix_component_ty)
+                    };
+                }
+
+                let ty = match b.function {
+                    BuiltinFn::F32 => constructor!(base F32),
+                    BuiltinFn::F64 => constructor!(base F64),
+                    BuiltinFn::Bool => constructor!(base Bool),
+                    BuiltinFn::Int => constructor!(base Int),
+                    BuiltinFn::Uint => constructor!(base UInt),
+
+                    BuiltinFn::Vec2 => constructor!(vec F32, 2, Vec2),
+                    BuiltinFn::Vec3 => constructor!(vec F32, 3, Vec3),
+                    BuiltinFn::Vec4 => constructor!(vec F32, 4, Vec4),
+
+                    BuiltinFn::DVec2 => constructor!(vec F64, 2, DVec2),
+                    BuiltinFn::DVec3 => constructor!(vec F64, 3, DVec3),
+                    BuiltinFn::DVec4 => constructor!(vec F64, 4, DVec4),
+
+                    BuiltinFn::IVec2 => constructor!(vec Int, 2, IVec2),
+                    BuiltinFn::IVec3 => constructor!(vec Int, 3, IVec3),
+                    BuiltinFn::IVec4 => constructor!(vec Int, 4, IVec4),
+
+                    BuiltinFn::UVec2 => constructor!(vec UInt, 2, UVec2),
+                    BuiltinFn::UVec3 => constructor!(vec UInt, 3, UVec3),
+                    BuiltinFn::UVec4 => constructor!(vec UInt, 4, UVec4),
+
+                    BuiltinFn::BVec2 => constructor!(vec Bool, 2, BVec2),
+                    BuiltinFn::BVec3 => constructor!(vec Bool, 3, BVec3),
+                    BuiltinFn::BVec4 => constructor!(vec Bool, 4, BVec4),
+
+                    BuiltinFn::Mat2   => constructor!(mat Vec2, 2, Mat2),
+                    BuiltinFn::Mat2x2 => constructor!(mat Vec2, 2, Mat2),
+                    BuiltinFn::Mat2x3 => constructor!(mat Vec2, 3, Mat2x3),
+                    BuiltinFn::Mat2x4 => constructor!(mat Vec2, 4, Mat2x4),
+
+                    BuiltinFn::Mat3   => constructor!(mat Vec3, 3, Mat3),
+                    BuiltinFn::Mat3x2 => constructor!(mat Vec3, 2, Mat3x2),
+                    BuiltinFn::Mat3x3 => constructor!(mat Vec3, 3, Mat3),
+                    BuiltinFn::Mat3x4 => constructor!(mat Vec3, 4, Mat3x4),
+
+                    BuiltinFn::Mat4   => constructor!(mat Vec4, 4, Mat4),
+                    BuiltinFn::Mat4x2 => constructor!(mat Vec4, 2, Mat4x2),
+                    BuiltinFn::Mat4x3 => constructor!(mat Vec4, 3, Mat4x3),
+                    BuiltinFn::Mat4x4 => constructor!(mat Vec4, 4, Mat4),
+
+                    BuiltinFn::DMat2   => constructor!(mat DVec2, 2, DMat2),
+                    BuiltinFn::DMat2x2 => constructor!(mat DVec2, 2, DMat2),
+                    BuiltinFn::DMat2x3 => constructor!(mat DVec2, 3, DMat2x3),
+                    BuiltinFn::DMat2x4 => constructor!(mat DVec2, 4, DMat2x4),
+
+                    BuiltinFn::DMat3   => constructor!(mat DVec3, 3, DMat3),
+                    BuiltinFn::DMat3x2 => constructor!(mat DVec3, 2, DMat3x2),
+                    BuiltinFn::DMat3x3 => constructor!(mat DVec3, 3, DMat3),
+                    BuiltinFn::DMat3x4 => constructor!(mat DVec3, 4, DMat3x4),
+
+                    BuiltinFn::DMat4   => constructor!(mat DVec4, 4, DMat4),
+                    BuiltinFn::DMat4x2 => constructor!(mat DVec4, 2, DMat4x2),
+                    BuiltinFn::DMat4x3 => constructor!(mat DVec4, 3, DMat4x3),
+                    BuiltinFn::DMat4x4 => constructor!(mat DVec4, 4, DMat4),
+
+                    BuiltinFn::Radians |
+                    BuiltinFn::Degrees |
+                    BuiltinFn::Sin |
+                    BuiltinFn::Cos |
+                    BuiltinFn::Tan |
+                    BuiltinFn::Asin |
+                    BuiltinFn::Acos |
+                    BuiltinFn::Atan |
+                    BuiltinFn::Sinh |
+                    BuiltinFn::Cosh |
+                    BuiltinFn::Tanh |
+                    BuiltinFn::Asinh |
+                    BuiltinFn::Acosh |
+                    BuiltinFn::Atanh |
+                    BuiltinFn::Atan2 |
+                    BuiltinFn::Exp |
+                    BuiltinFn::Log |
+                    BuiltinFn::Exp2 |
+                    BuiltinFn::Log2 => gentype_1p_nr!(),
+
+                    BuiltinFn::Sqrt |
+                    BuiltinFn::Inversesqrt |
+                    BuiltinFn::Floor |
+                    BuiltinFn::Trunc |
+                    BuiltinFn::Round |
+                    BuiltinFn::RoundEven |
+                    BuiltinFn::Ceil |
+                    BuiltinFn::Fract => genfdtype_1p_nr!(),
+
+                    BuiltinFn::Abs |
+                    BuiltinFn::Sign => genfditype_1p_nr!(),
+
+                    BuiltinFn::Pow => gentype_2p_nr!(),
+
+                    BuiltinFn::Mod => fn_2p_2d!(None::<Type>, (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4), (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4), ((Int, UInt), (), (IVec2, UVec2), (), (IVec3, UVec3), (), (IVec4, UVec4), ()), (F32, F64)),
+                    BuiltinFn::Modf => genfdtype_2p_nr!(),
+
+                    BuiltinFn::Min |
+                    BuiltinFn::Max => fn_2p_2d!(None::<Type>, 
+                        (F32, F64, Int, UInt, Vec2, DVec2, IVec2, UVec2, Vec3, DVec3, IVec3, UVec3, Vec4, DVec4, IVec4, UVec4),
+                        (F32, F64, Int, UInt, Vec2, DVec2, IVec2, UVec2, Vec3, DVec3, IVec3, UVec3, Vec4, DVec4, IVec4, UVec4),
+                        ((), (), (), (), (), (), (), (), (), (), (), (), (), (), (), ()),
+                        (F32, F64, Int, UInt)
+                    ),
+
+                    BuiltinFn::Clamp => fn_3p_23d!(None::<Type>,
+                        (F32, F64, Int, UInt, Vec2, DVec2, IVec2, UVec2, Vec3, DVec3, IVec3, UVec3, Vec4, DVec4, IVec4, UVec4),
+                        (F32, F64, Int, UInt, Vec2, DVec2, IVec2, UVec2, Vec3, DVec3, IVec3, UVec3, Vec4, DVec4, IVec4, UVec4),
+                        (F32, F64, Int, UInt, Vec2, DVec2, IVec2, UVec2, Vec3, DVec3, IVec3, UVec3, Vec4, DVec4, IVec4, UVec4),
+                        ((), (), (), (), (), (), (), (), (), (), (), (), (), (), (), ()),
+                        (F32, F64, Int, UInt)
+                    ),
+
+                    BuiltinFn::Mix => fn_3p_3d!(None::<Type>, // Fuck you mix im not doing the stupid ass boolean overloads // hello im max, they are not even possible naymore since we implicitly cast ints to floats, who in their right fucking mind ever needs to do mix(true false true) like hmmm yes let me do that like what the fuck is going on in the retarded mind of whoever the hell wrote that code
+                        (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4),
+                        (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4),
+                        (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4),
+                        ((Int, UInt), (), (IVec2, UVec2), (), (IVec3, UVec3), (), (IVec4, UVec4), ()),
+                        (F32, F64)
+                    ),
+
+                    BuiltinFn::Step => fn_2p_1d!(None::<Type>,
+                        (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4),
+                        (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4),
+                        ((Int, UInt), (), (IVec2, UVec2), (), (IVec3, UVec3), (), (IVec4, UVec4), ()),
+                        (F32, F64)
+                    ),
+
+                    BuiltinFn::Smoothstep => fn_3p_12d!(None::<Type>,
+                        (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4),
+                        (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4),
+                        (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4),
+                        ((Int, UInt), (), (IVec2, UVec2), (), (IVec3, UVec3), (), (IVec4, UVec4), ()),
+                        (F32, F64)
+                    ),
+
+                    BuiltinFn::Isnan |
+                    BuiltinFn::Isinf => fn_1p_match_private_parts!(
+                        Some(PrimitiveType::Bool.into()),
+                        (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4),
+                        ((), (), (), (), (), (), (), ())
+                    ),
+
+                    BuiltinFn::Length |
+                    BuiltinFn::Distance |
+                    BuiltinFn::Dot => {
+                        let r = fn_1p!(
+                            None::<Type>,
+                            (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4),
+                            ((), (), (), (), (), (), (), ())
+                        );
+
+                        if let Type::Primitive(s) = r {
+                            PrimitiveType::from_parts(s.ty.primitive_ty(), Some(1), None).into()
+                        } else {
+                            unreachable!(); // hopefully...
+                        }
+                    },
+
+                    BuiltinFn::Cross => fn_2p!(
+                        None::<Type>,
+                        (Vec3, DVec3),
+                        (Vec3, DVec3),
+                        ((), ())
+                    ),
+
+                    BuiltinFn::Normalize => genfdtype_1p_nr!(),
+                    BuiltinFn::Faceforward => fn_3p!(None::<Type>,
+                        (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4),
+                        (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4),
+                        (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4),
+                        ((), (), (), (), (), (), (), ())
+                    ),
+                    BuiltinFn::Reflect => fn_2p!(None::<Type>,
+                        (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4),
+                        (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4),
+                        ((), (), (), (), (), (), (), ())
+                    ),
+                    BuiltinFn::Refract => fn_3p_3d!(None::<Type>, // Fuck you mix im not doing the stupid ass boolean overloads
+                        (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4),
+                        (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4),
+                        (F32, F64, Vec2, DVec2, Vec3, DVec3, Vec4, DVec4),
+                        ((Int, UInt), (), (IVec2, UVec2), (), (IVec3, UVec3), (), (IVec4, UVec4), ()),
+                        (F32)
+                    ),
+
+                    BuiltinFn::FloatBitsToInt => fn_1p_o!(None::<Type>, (F32, Vec2, Vec3, Vec4), ((Int, UInt), (IVec2, UVec2), (IVec3, UVec3), (IVec4, UVec4)), (Int, IVec2, IVec3, IVec4)),
+                    BuiltinFn::FloatBitsToUint => fn_1p_o!(None::<Type>, (F32, Vec2, Vec3, Vec4), ((Int, UInt), (IVec2, UVec2), (IVec3, UVec3), (IVec4, UVec4)), (UInt, UVec2, UVec3, UVec4)),
+                    BuiltinFn::IntBitsToFloat => fn_1p_o!(None::<Type>, (Int, IVec2, IVec3, IVec4), ((), (), (), ()), (F32, Vec2, Vec3, Vec4)),
+                    BuiltinFn::UintBitsToFloat => fn_1p_o!(None::<Type>, (UInt, UVec2, UVec3, UVec4), ((), (), (), ()), (F32, Vec2, Vec3, Vec4)),
+
+                    BuiltinFn::Equal |
+                    BuiltinFn::NotEqual |
+                    BuiltinFn::GreaterThan |
+                    BuiltinFn::GreaterThanEqual |
+                    BuiltinFn::LessThan |
+                    BuiltinFn::LessThanEqual => fn_2p_rvec!(Bool, 
+                        (Vec2, IVec2, UVec2, Vec3, IVec3, UVec3, Vec4, IVec4, UVec4),
+                        (Vec2, IVec2, UVec2, Vec3, IVec3, UVec3, Vec4, IVec4, UVec4),
+                        ((), (), (), (), (), (), (), (), ())
+                    ),
+                    
+                    BuiltinFn::All |
+                    BuiltinFn::Any |
+                    BuiltinFn::Not => fn_1p!(Some(PrimitiveType::Bool.into()), (BVec2, BVec3, BVec4), ((), (), ())),
+                    
+                    // TODO: at least get like texture2d() and a few of the common fns to not be unstable
+                    
+                    _ => {// discord dead // lmao
+                        if self.compiler.options.features.force_unsupported_functions.state(false) {
+                            return Ok((Type::Unknown, ExprFlavour::Temp))
+                        } else {
+                            return Err(ParseErr {
+                                ty: ParseErrType::CompilerVersionAlpha,
+                                ctx: b.name_tkn.clone(),
+                                hint: Some("wait for max to do more stuff ig".to_string())
+                            })
+                        }
+                    },
+                };
+
+                b.ty = Some(ty.clone());
+                Ok((ty, ExprFlavour::Temp))
             }
             Expr::Index(i) => {
                 let (index, flavour) = self.handle_expr(&mut i.index, scope)?;
@@ -1217,7 +1947,7 @@ impl<'compiler> ITypeResolver<'compiler> {
                             return Ok((Type::Never, flavour2));
                         }
 
-                        if ty != value {
+                        if ty != value && !matches!(value, Type::Unknown) {
                             return Err(ParseErr {
                                 ctx: a.eq_tkn.clone(),
                                 hint: Some(format!("consider changing type of the expression to {ty}")),
@@ -1259,7 +1989,7 @@ impl<'compiler> ITypeResolver<'compiler> {
                             }
 
                             if let Some(ty) = sym.ty.clone() {
-                                if ty != value {
+                                if ty != value && !matches!(value, Type::Unknown) {
                                     return Err(ParseErr {
                                         ctx: a.eq_tkn.clone(),
                                         hint: Some(format!("consider changing type of the expression to {ty}")),
@@ -1267,6 +1997,13 @@ impl<'compiler> ITypeResolver<'compiler> {
                                     })
                                 }
                             } else {
+                                if matches!(value, Type::Unknown) {
+                                    return Err(ParseErr {
+                                        ty: ParseErrType::TypeAnnotationsNeeded,
+                                        ctx: sym.name.tkn.clone(),
+                                        hint: Some("Functions called using the `force_unsupported_functions` feature do not have known types".to_string()),
+                                    });
+                                }
                                 sym.ty = Some(value.clone());
                             }
 

@@ -1,7 +1,7 @@
 use crate::{critical_error, parser};
 use crate::parser::mods::ResMods;
 use crate::scope::ast::expr::{AccessExpr, AccessFnCallExpr, ArrayExpr, AsExpr, AssignExpr, BinExpr, BlockExpr, BuiltinFnCallExpr, ConstructExpr, ConstructorExpr, Expr, FieldInit, FnCallExpr, IfExpr, IndexExpr, LitExpr, NonuniformExpr, PostFixExpr, PreFixExpr, TernaryExpr, ThisExpr, TupleAccessExpr, TupleExpr, UnaryExpr, VarExpr};
-use crate::scope::ast::stmt::{BlockStmt, BreakStmt, CompoundStmt, ConstDeclStmt, ContinueStmt, ExprStmt, ExtensionStmt, ForStmt, IfStmt, InputStmt, MethodDeclStmt, OutputStmt, ProvideStmt, PushConstantsStmt, ReturnStmt, SemiStmt, Stmt, StructStmt, UniformStmt, VarDeclStmt, WhileStmt, YieldStmt};
+use crate::scope::ast::stmt::{BlockStmt, BreakStmt, CompoundStmt, ConstDeclStmt, ContinueStmt, ExprStmt, ForStmt, IfStmt, InputStmt, MethodDeclStmt, OutputStmt, ProvideStmt, PushConstantsStmt, ReturnStmt, SemiStmt, Stmt, StructStmt, UniformStmt, VarDeclStmt, WhileStmt, YieldStmt};
 use crate::scope::ast::ty::{ArrayType, BuiltinRef, PrimitiveRef, StructDef, StructRef, TupleDef, Type};
 use crate::scope::ast::{Ast, Ident};
 use crate::scope::{FieldSym, FnParamSym, FnSym, SharedScope, StructSym, Symbol, SymbolId, SymbolSpecies, UniformSym, VarSym, COUNTER_ID};
@@ -11,6 +11,7 @@ use std::rc::Rc;
 use std::str::FromStr;
 use mvutils::enum_val_ref;
 use mvutils::unsafe_utils::DangerousCell;
+use crate::parser::err::{ParseErr, ParseErrType};
 use crate::scope::builtins::BuiltinFn;
 
 pub type Result<T> = parser::Result<T>;
@@ -464,14 +465,6 @@ pub fn conv_stmt(stmt: PStmt, current_scope: &SharedScope) -> Result<Stmt> {
                 continue_tkn: s.continue_tkn,
             })
         }
-        PStmt::Extension(s) => {
-            Stmt::Extension(ExtensionStmt {
-                mods: s.mods,
-                extension: Ident::plain(s.extension),
-                semi_tkn: s.semi_tkn,
-                extension_tkn: s.extension_tkn.clone(),
-            })
-        }
         PStmt::Input(s) => {
             let input_tkn = s.input_tkn.clone();
             let semi_tkn = s.semi_tkn.clone();
@@ -570,7 +563,7 @@ pub fn conv_stmt(stmt: PStmt, current_scope: &SharedScope) -> Result<Stmt> {
                 semi_tkn: s.semi_tkn,
             })
         }
-        PStmt::Include(_) => critical_error!(),
+        PStmt::Include(_) | PStmt::Extension(_) => critical_error!(),
     };
 
     Ok(c)
@@ -628,6 +621,14 @@ pub fn conv_expr(expr: PExpr, current_scope: &SharedScope) -> Result<Expr> {
                 })
             } else {
                 let ident = resolve_ident(e.ident.clone(), current_scope, SymbolSpecies::FnOrType)?;
+
+                if ident.symbol == current_scope.borrow().access_id {
+                    return Err(ParseErr {
+                        hint: Some(format!("`{}` is a builtin type, and may not be called as a function!", ident.val)),
+                        ty: ParseErrType::UnknownIdent(ident.val),
+                        ctx: ident.tkn,
+                    })
+                }
 
                 if current_scope.borrow().get_species(ident.symbol).unwrap() == SymbolSpecies::Type {
                     Expr::Constructor(ConstructorExpr {

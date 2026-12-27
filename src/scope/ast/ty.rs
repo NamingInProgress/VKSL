@@ -17,6 +17,9 @@ pub type SharedType = Rc<RefCell<Type>>;
 // ok nvm they are just fat types cuz of vecs and just has a lot of shit in it, just keep the Box<>
 #[derive(Clone, Debug)]
 pub enum Type {
+    // Even more specific usecase: if you use the fancy little force_unsupported_functions feature you get this type and you have to explicitly annotate the type
+    // TODO: rid of this by actually doing the boring work
+    Unknown,
     // ONLY used for 0 length array at initialization + void function return type
     Void,
     // ! type, only appears after type res (youd hope so, wouldnt you, max)
@@ -59,6 +62,7 @@ impl From<PrimitivePrimitiveType> for Type {
 impl Type {
     pub fn as_raw(&self) -> String {
         match self {
+            Type::Unknown => "<unknown>".to_string(),
             Type::Void => "()".to_string(),
             Type::Never => "!".to_string(),
             Type::Builtin(ty) => ty.to_string(),
@@ -138,6 +142,7 @@ impl Type {
 impl Display for Type {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         let data = match self {
+            Type::Unknown => "<unknown>".to_string(),
             Type::Void => "()".to_string(),
             Type::Never => "!".to_string(),
             Type::Builtin(ty) => ty.to_string(),

@@ -24,7 +24,6 @@ pub enum Stmt {
     Yield(YieldStmt),
     Break(BreakStmt),
     Continue(ContinueStmt),
-    Extension(ExtensionStmt),
     Input(InputStmt),
     Output(OutputStmt),
     Provide(ProvideStmt),
@@ -118,14 +117,6 @@ pub struct YieldStmt {
     pub yield_tkn: TokCtx,
     pub expr: Expr,
     pub semi_tkn: TokCtx,
-}
-
-#[derive(Clone, Debug)]
-pub struct ExtensionStmt {
-    pub mods: ResMods,
-    pub extension: Ident,
-    pub semi_tkn: TokCtx,
-    pub extension_tkn: TokCtx
 }
 
 #[derive(Clone, Debug)]

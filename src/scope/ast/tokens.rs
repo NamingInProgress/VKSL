@@ -1,5 +1,5 @@
 use crate::scope::ast::expr::{AccessExpr, AccessFnCallExpr, ArrayExpr, AsExpr, AssignExpr, BinExpr, BlockExpr, BuiltinFnCallExpr, ConstructExpr, ConstructorExpr, Expr, FnCallExpr, IfExpr, IndexExpr, LitExpr, NonuniformExpr, PostFixExpr, PreFixExpr, TernaryExpr, ThisExpr, TupleAccessExpr, TupleExpr, UnaryExpr, VarExpr};
-use crate::scope::ast::stmt::{BlockStmt, BreakStmt, CompoundStmt, ConstDeclStmt, ContinueStmt, ExprStmt, ExtensionStmt, ForStmt, IfStmt, InputStmt, MethodDeclStmt, OutputStmt, ProvideStmt, PushConstantsStmt, ReturnStmt, SemiStmt, Stmt, StructStmt, UniformStmt, VarDeclStmt, WhileStmt, YieldStmt};
+use crate::scope::ast::stmt::{BlockStmt, BreakStmt, CompoundStmt, ConstDeclStmt, ContinueStmt, ExprStmt, ForStmt, IfStmt, InputStmt, MethodDeclStmt, OutputStmt, ProvideStmt, PushConstantsStmt, ReturnStmt, SemiStmt, Stmt, StructStmt, UniformStmt, VarDeclStmt, WhileStmt, YieldStmt};
 use crate::scope::ast::ty::{ArrayType, BuiltinRef, PrimitiveRef, StructDef, StructRef, TupleDef, Type};
 use crate::token::TokCtx;
 
@@ -24,7 +24,6 @@ impl ITokenHolder for Stmt {
             Stmt::Yield(s) => s.head(),
             Stmt::Break(s) => s.head(),
             Stmt::Continue(s) => s.head(),
-            Stmt::Extension(s) => s.head(),
             Stmt::Input(s) => s.head(),
             Stmt::Output(s) => s.head(),
             Stmt::Provide(s) => s.head(),
@@ -50,7 +49,6 @@ impl ITokenHolder for Stmt {
             Stmt::Yield(s) => s.tail(),
             Stmt::Break(s) => s.tail(),
             Stmt::Continue(s) => s.tail(),
-            Stmt::Extension(s) => s.tail(),
             Stmt::Input(s) => s.tail(),
             Stmt::Output(s) => s.tail(),
             Stmt::Provide(s) => s.tail(),
@@ -162,16 +160,6 @@ impl ITokenHolder for BreakStmt {
 impl ITokenHolder for ContinueStmt {
     fn head(&self) -> TokCtx {
         self.continue_tkn.clone()
-    }
-
-    fn tail(&self) -> TokCtx {
-        self.semi_tkn.clone()
-    }
-}
-
-impl ITokenHolder for ExtensionStmt {
-    fn head(&self) -> TokCtx {
-        self.extension_tkn.clone()
     }
 
     fn tail(&self) -> TokCtx {
@@ -570,6 +558,7 @@ impl ITokenHolder for IfExpr {
 impl ITokenHolder for Type {
     fn head(&self) -> TokCtx {
         match self {
+            Type::Unknown => TokCtx::empty(),
             Type::Void => TokCtx::empty(),
             Type::Never => TokCtx::empty(),
             Type::Builtin(t) => t.head(),
@@ -583,6 +572,7 @@ impl ITokenHolder for Type {
 
     fn tail(&self) -> TokCtx {
         match self {
+            Type::Unknown => TokCtx::empty(),
             Type::Void => TokCtx::empty(),
             Type::Never => TokCtx::empty(),
             Type::Builtin(t) => t.tail(),

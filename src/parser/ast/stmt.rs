@@ -161,9 +161,9 @@ pub struct IncludeStmt {
 
 #[derive(Clone, Debug)]
 pub struct ExtensionStmt {
-    pub mods: ResMods,
+    pub value: bool,
+    pub value_tkn: TokCtx,
     pub extension: Ident,
-    pub semi_tkn: TokCtx,
     pub extension_tkn: TokCtx
 }
 

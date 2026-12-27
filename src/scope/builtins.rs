@@ -1,3 +1,4 @@
+use std::ops::{Range, RangeInclusive};
 use crate::scope::ast::Literal;
 use crate::scope::const_eval::{__inner_map2, __inner_map3};
 use itertools::Itertools;
@@ -1388,7 +1389,7 @@ impl BuiltinFn {
 
             BuiltinFn::Pow => per_field_fn2_floatlike!((a, b) => a.powf(b)),
             BuiltinFn::Atan2 => per_field_fn2_floatlike!((a, b) => a.atan2(b)),
-            
+
             BuiltinFn::Abs => per_field_fn_combinedtype!(f => f.abs()),
             BuiltinFn::Sign => per_field_fn_combinedtype!(f => f.signum()),
             BuiltinFn::Floor => per_field_fn_floatlike!(f => f.floor()),
@@ -1466,7 +1467,7 @@ impl BuiltinFn {
             BuiltinFn::BitfieldReverse |
             BuiltinFn::BitCount |
             BuiltinFn::FindLSB |
-            BuiltinFn::FindMSB  => Err(BuiltinFnError::NotImplemented),
+            BuiltinFn::FindMSB => Err(BuiltinFnError::NotImplemented),
 
             _ => Err(BuiltinFnError::NotConstable),
         }
