@@ -1,15 +1,15 @@
-use std::cell::RefCell;
-use std::fmt::{Display, Formatter, Write};
-use std::rc::Rc;
-use itertools::Itertools;
-use crate::parser::ast::{BuiltinType, PrimitivePrimitiveType};
 use crate::parser::ast::ty::PrimitiveType;
+use crate::parser::ast::{BuiltinType, PrimitivePrimitiveType};
 use crate::parser::err::ParseErrType;
+use crate::scope::ast::Literal;
 use crate::scope::ast::expr::Expr;
 use crate::scope::ast::stmt::MethodDeclStmt;
 use crate::scope::{SharedScope, SymbolId};
-use crate::scope::ast::Literal;
 use crate::token::TokCtx;
+use itertools::Itertools;
+use std::cell::RefCell;
+use std::fmt::{Display, Formatter, Write};
+use std::rc::Rc;
 
 pub type SharedType = Rc<RefCell<Type>>;
 
@@ -77,14 +77,14 @@ impl Type {
     pub fn is_struct(&self) -> bool {
         match self {
             Type::StructRef(_) | Type::StructDef(_) => true,
-            _ => false
+            _ => false,
         }
     }
 
     pub fn is_num(&self) -> bool {
         match self {
             Type::Primitive(p) => p.ty.single_vec_size() == Some(1) && p.ty != PrimitiveType::Bool,
-            _ => false
+            _ => false,
         }
     }
 
@@ -113,25 +113,105 @@ impl Type {
         }
 
         match (&r.ty, l_ppt) {
-            (PrimitiveType::Int, PrimitivePrimitiveType::F32) => return Ok((left, Type::Primitive(PrimitiveRef { ty: PrimitiveType::F32, tkn: r.tkn.clone() }))),
-            (PrimitiveType::UInt, PrimitivePrimitiveType::F32) => return Ok((left, Type::Primitive(PrimitiveRef { ty: PrimitiveType::F32, tkn: r.tkn.clone() }))),
-            (PrimitiveType::F32, PrimitivePrimitiveType::F64) => return Ok((left, Type::Primitive(PrimitiveRef { ty: PrimitiveType::F64, tkn: r.tkn.clone() }))),
+            (PrimitiveType::Int, PrimitivePrimitiveType::F32) => {
+                return Ok((
+                    left,
+                    Type::Primitive(PrimitiveRef {
+                        ty: PrimitiveType::F32,
+                        tkn: r.tkn.clone(),
+                    }),
+                ));
+            }
+            (PrimitiveType::UInt, PrimitivePrimitiveType::F32) => {
+                return Ok((
+                    left,
+                    Type::Primitive(PrimitiveRef {
+                        ty: PrimitiveType::F32,
+                        tkn: r.tkn.clone(),
+                    }),
+                ));
+            }
+            (PrimitiveType::F32, PrimitivePrimitiveType::F64) => {
+                return Ok((
+                    left,
+                    Type::Primitive(PrimitiveRef {
+                        ty: PrimitiveType::F64,
+                        tkn: r.tkn.clone(),
+                    }),
+                ));
+            }
 
             // Statistically less probable
-            (PrimitiveType::Int, PrimitivePrimitiveType::F64) => return Ok((left, Type::Primitive(PrimitiveRef { ty: PrimitiveType::F64, tkn: r.tkn.clone() }))),
-            (PrimitiveType::UInt, PrimitivePrimitiveType::F64) => return Ok((left, Type::Primitive(PrimitiveRef { ty: PrimitiveType::F64, tkn: r.tkn.clone() }))),
+            (PrimitiveType::Int, PrimitivePrimitiveType::F64) => {
+                return Ok((
+                    left,
+                    Type::Primitive(PrimitiveRef {
+                        ty: PrimitiveType::F64,
+                        tkn: r.tkn.clone(),
+                    }),
+                ));
+            }
+            (PrimitiveType::UInt, PrimitivePrimitiveType::F64) => {
+                return Ok((
+                    left,
+                    Type::Primitive(PrimitiveRef {
+                        ty: PrimitiveType::F64,
+                        tkn: r.tkn.clone(),
+                    }),
+                ));
+            }
             _ => {}
         }
 
         // Statistically even less probable
         match (&l.ty, r_ppt) {
-            (PrimitiveType::Int, PrimitivePrimitiveType::F32) => return Ok((Type::Primitive(PrimitiveRef { ty: PrimitiveType::F32, tkn: l.tkn.clone() }), right)),
-            (PrimitiveType::UInt, PrimitivePrimitiveType::F32) => return Ok((Type::Primitive(PrimitiveRef { ty: PrimitiveType::F32, tkn: l.tkn.clone() }), right)),
-            (PrimitiveType::F32, PrimitivePrimitiveType::F64) => return Ok((Type::Primitive(PrimitiveRef { ty: PrimitiveType::F64, tkn: l.tkn.clone() }), right)),
+            (PrimitiveType::Int, PrimitivePrimitiveType::F32) => {
+                return Ok((
+                    Type::Primitive(PrimitiveRef {
+                        ty: PrimitiveType::F32,
+                        tkn: l.tkn.clone(),
+                    }),
+                    right,
+                ));
+            }
+            (PrimitiveType::UInt, PrimitivePrimitiveType::F32) => {
+                return Ok((
+                    Type::Primitive(PrimitiveRef {
+                        ty: PrimitiveType::F32,
+                        tkn: l.tkn.clone(),
+                    }),
+                    right,
+                ));
+            }
+            (PrimitiveType::F32, PrimitivePrimitiveType::F64) => {
+                return Ok((
+                    Type::Primitive(PrimitiveRef {
+                        ty: PrimitiveType::F64,
+                        tkn: l.tkn.clone(),
+                    }),
+                    right,
+                ));
+            }
 
             // Statistically less probable
-            (PrimitiveType::Int, PrimitivePrimitiveType::F64) => return Ok((Type::Primitive(PrimitiveRef { ty: PrimitiveType::F64, tkn: l.tkn.clone() }), right)),
-            (PrimitiveType::UInt, PrimitivePrimitiveType::F64) => return Ok((Type::Primitive(PrimitiveRef { ty: PrimitiveType::F64, tkn: l.tkn.clone() }), right)),
+            (PrimitiveType::Int, PrimitivePrimitiveType::F64) => {
+                return Ok((
+                    Type::Primitive(PrimitiveRef {
+                        ty: PrimitiveType::F64,
+                        tkn: l.tkn.clone(),
+                    }),
+                    right,
+                ));
+            }
+            (PrimitiveType::UInt, PrimitivePrimitiveType::F64) => {
+                return Ok((
+                    Type::Primitive(PrimitiveRef {
+                        ty: PrimitiveType::F64,
+                        tkn: l.tkn.clone(),
+                    }),
+                    right,
+                ));
+            }
             _ => {}
         }
 
@@ -180,7 +260,7 @@ impl PartialEq for Type {
 #[derive(Clone, Debug)]
 pub struct PrimitiveRef {
     pub ty: PrimitiveType,
-    pub tkn: TokCtx
+    pub tkn: TokCtx,
 }
 
 impl PartialEq for PrimitiveRef {
@@ -200,7 +280,7 @@ impl Display for PrimitiveRef {
 #[derive(Clone, Debug)]
 pub struct BuiltinRef {
     pub ty: BuiltinType,
-    pub tkn: TokCtx
+    pub tkn: TokCtx,
 }
 
 impl PartialEq for BuiltinRef {
@@ -232,14 +312,20 @@ pub struct ArrayType {
 
 impl PartialEq for ArrayType {
     fn eq(&self, other: &Self) -> bool {
-        if let Some(this_size) = self.evaluated && let Some(other_size) = other.evaluated {
+        if let Some(this_size) = self.evaluated
+            && let Some(other_size) = other.evaluated
+        {
             if this_size == other_size {
                 if this_size == 0 {
-                    &*self.component == &Type::Void || &*other.component == &Type::Void || self.component == other.component
+                    &*self.component == &Type::Void
+                        || &*other.component == &Type::Void
+                        || self.component == other.component
                 } else {
                     self.component == other.component
                 }
-            } else { false }
+            } else {
+                false
+            }
         } else {
             panic!("Hello bear, you must not use type comparisons before constants are evaluated!")
         }
@@ -348,7 +434,9 @@ impl PartialEq for TupleDef {
                 }
             }
             true
-        } else { false }
+        } else {
+            false
+        }
     }
 }
 

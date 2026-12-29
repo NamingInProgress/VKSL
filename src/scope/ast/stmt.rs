@@ -1,11 +1,11 @@
+use crate::parser;
 use crate::parser::mods::ResMods;
+use crate::scope::ast::Ident;
 use crate::scope::ast::expr::Expr;
 use crate::scope::ast::ty::Type;
-use crate::scope::ast::Ident;
+use crate::scope::{SharedScope, SymbolId};
 use crate::token::TokCtx;
 use enum_dispatch::enum_dispatch;
-use crate::parser;
-use crate::scope::{SharedScope, SymbolId};
 
 #[enum_dispatch(Stmts2)]
 #[allow(unused)]
@@ -39,13 +39,13 @@ pub enum Stmt {
 #[derive(Clone, Debug)]
 pub struct BreakStmt {
     pub break_tkn: TokCtx,
-    pub semi_tkn: TokCtx
+    pub semi_tkn: TokCtx,
 }
 
 #[derive(Clone, Debug)]
 pub struct ContinueStmt {
     pub continue_tkn: TokCtx,
-    pub semi_tkn: TokCtx
+    pub semi_tkn: TokCtx,
 }
 
 #[derive(Clone, Debug)]
@@ -70,7 +70,7 @@ pub struct ForStmt {
     pub after_run: Option<Expr>,
     pub r_paren: TokCtx,
     pub block: Box<Stmt>,
-    pub scope: SharedScope
+    pub scope: SharedScope,
 }
 
 #[derive(Clone, Debug)]
@@ -95,14 +95,14 @@ pub struct MethodDeclStmt {
 pub struct VarDeclStmt {
     pub let_tkn: TokCtx,
     pub symbol: SymbolId,
-    pub semi_tkn: TokCtx
+    pub semi_tkn: TokCtx,
 }
 
 #[derive(Clone, Debug)]
 pub struct ConstDeclStmt {
     pub let_tkn: TokCtx,
     pub symbol: SymbolId,
-    pub semi_tkn: TokCtx
+    pub semi_tkn: TokCtx,
 }
 
 #[derive(Clone, Debug)]
@@ -177,12 +177,12 @@ pub struct BlockStmt {
     pub l_brace: TokCtx,
     pub stmts: Vec<Stmt>,
     pub r_brace: TokCtx,
-    pub scope: SharedScope
+    pub scope: SharedScope,
 }
 
 #[derive(Clone, Debug)]
 pub struct CompoundStmt {
-    pub components: Vec<Stmt>
+    pub components: Vec<Stmt>,
 }
 
 #[derive(Clone, Debug)]
@@ -193,5 +193,5 @@ pub struct ExprStmt {
 
 #[derive(Clone, Debug)]
 pub struct SemiStmt {
-    pub semi_tkn: TokCtx
+    pub semi_tkn: TokCtx,
 }

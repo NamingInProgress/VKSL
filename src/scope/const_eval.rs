@@ -1,38 +1,54 @@
+use crate::compiler::VkslCompiler;
 use crate::parser::ast::{PrimitivePrimitiveType, PrimitiveType};
 use crate::parser::err::{ParseErr, ParseErrType};
 use crate::scope::ast::expr::{Expr, LitExpr};
 use crate::scope::ast::stmt::{ExprStmt, Stmt};
 use crate::scope::ast::ty::{ArrayType, StructRef, TupleDef, Type};
 use crate::scope::ast::{Ast, Literal};
+use crate::scope::builtins::BuiltinFnError;
 use crate::scope::{SharedScope, SwizzlePart, Symbol};
 use crate::token::utils::generate_dummy_expression;
 use crate::token::{Operator, TokCtx};
 use crate::{critical_error, parser, symbol};
-use mvutils::enum_val_ref_mut;
-use std::collections::{HashMap, HashSet};
 use itertools::Itertools;
+use mvutils::enum_val_ref_mut;
 use mvutils::utils::TetrahedronOp;
 use num_traits::PrimInt;
-use crate::compiler::VkslCompiler;
-use crate::scope::builtins::BuiltinFnError;
+use std::collections::{HashMap, HashSet};
 
-pub fn __inner_map2<const N: usize, T, U, R, F: Fn(T, U) -> R>(a: [T; N], b: [U; N], f: F) -> [R; N] {
-    a.into_iter().zip(b.into_iter()).map(|(a, b)| f(a, b)).collect_array::<N>().unwrap()
+pub fn __inner_map2<const N: usize, T, U, R, F: Fn(T, U) -> R>(
+    a: [T; N],
+    b: [U; N],
+    f: F,
+) -> [R; N] {
+    a.into_iter()
+        .zip(b.into_iter())
+        .map(|(a, b)| f(a, b))
+        .collect_array::<N>()
+        .unwrap()
 }
 
-pub fn __inner_map3<const N: usize, T, U, V, R, F: Fn(T, U, V) -> R>(a: [T; N], b: [U; N], c: [V; N], f: F) -> [R; N] {
-    a.into_iter().zip(b.into_iter()).zip(c.into_iter()).map(|((a, b), c)| f(a, b, c)).collect_array::<N>().unwrap()
+pub fn __inner_map3<const N: usize, T, U, V, R, F: Fn(T, U, V) -> R>(
+    a: [T; N],
+    b: [U; N],
+    c: [V; N],
+    f: F,
+) -> [R; N] {
+    a.into_iter()
+        .zip(b.into_iter())
+        .zip(c.into_iter())
+        .map(|((a, b), c)| f(a, b, c))
+        .collect_array::<N>()
+        .unwrap()
 }
 
 pub struct ConstEval<'compiler> {
-    compiler: &'compiler mut VkslCompiler
+    compiler: &'compiler mut VkslCompiler,
 }
 
 impl<'compiler> ConstEval<'compiler> {
     pub fn new(compiler: &'compiler mut VkslCompiler) -> Self {
-        ConstEval { 
-            compiler 
-        } 
+        ConstEval { compiler }
     }
 
     pub fn handle(&mut self, ast: Ast, scope: &SharedScope) -> parser::Result<Ast> {
@@ -225,9 +241,15 @@ impl<'compiler> ConstEval<'compiler> {
                 c.components = self.handle_block(c.components, scope)?;
                 Stmt::Compound(c)
             }
-            Stmt::Expr(ExprStmt { expr: Expr::Block(mut b), semi_tkn }) => {
+            Stmt::Expr(ExprStmt {
+                expr: Expr::Block(mut b),
+                semi_tkn,
+            }) => {
                 b.stmts = self.handle_block(b.stmts, &b.scope)?;
-                Stmt::Expr(ExprStmt { expr: Expr::Block(b), semi_tkn })
+                Stmt::Expr(ExprStmt {
+                    expr: Expr::Block(b),
+                    semi_tkn,
+                })
             }
             Stmt::Expr(mut e) => {
                 e.expr = self.handle_non_const_expr(e.expr, scope)?;
@@ -237,7 +259,11 @@ impl<'compiler> ConstEval<'compiler> {
         })
     }
 
-    fn handle_block<I: IntoIterator<Item=Stmt>>(&mut self, block: I, scope: &SharedScope) -> parser::Result<Vec<Stmt>> {
+    fn handle_block<I: IntoIterator<Item = Stmt>>(
+        &mut self,
+        block: I,
+        scope: &SharedScope,
+    ) -> parser::Result<Vec<Stmt>> {
         let mut vec = vec![];
         for item in block {
             vec.push(self.handle_stmt(item, scope)?);
@@ -259,22 +285,33 @@ impl<'compiler> ConstEval<'compiler> {
                             return Err(ParseErr {
                                 ty: ParseErrType::NegativeArraySize(i),
                                 ctx: value.lit_tkn,
-                                hint: Some(format!("try making the array size positive: `{}[{}]`", a.component.as_raw(), -i)),
-                            })
+                                hint: Some(format!(
+                                    "try making the array size positive: `{}[{}]`",
+                                    a.component.as_raw(),
+                                    -i
+                                )),
+                            });
                         }
                         Literal::FloatLit(_) | Literal::DoubleLit(_) => {
                             return Err(ParseErr {
                                 ty: ParseErrType::IllegalArrayDim(value.lit.ty()),
-                                hint: Some(format!("try casting the size to a uint: `{}[{} as uint]`", a.component.as_raw(), value.lit_tkn)),
+                                hint: Some(format!(
+                                    "try casting the size to a uint: `{}[{} as uint]`",
+                                    a.component.as_raw(),
+                                    value.lit_tkn
+                                )),
                                 ctx: value.lit_tkn,
-                            })
+                            });
                         }
                         _ => {
                             return Err(ParseErr {
                                 ty: ParseErrType::IllegalArrayDim(value.lit.ty()),
                                 ctx: value.lit_tkn,
-                                hint: Some(format!("Try replacing the array dimension with a constant that evaluates to an unsigned integer like `{}[12u + 10u]`", *a.component))
-                            })
+                                hint: Some(format!(
+                                    "Try replacing the array dimension with a constant that evaluates to an unsigned integer like `{}[12u + 10u]`",
+                                    *a.component
+                                )),
+                            });
                         }
                     };
                     a.evaluated = Some(i);
@@ -374,12 +411,8 @@ impl<'compiler> ConstEval<'compiler> {
                 a.parent = Box::new(self.handle_non_const_expr(*a.parent, scope)?);
                 Ok(Expr::Access(a))
             }
-            Expr::Variable(v) => {
-                Ok(Expr::Variable(v))
-            }
-            Expr::Literal(l) => {
-                Ok(Expr::Literal(l))
-            }
+            Expr::Variable(v) => Ok(Expr::Variable(v)),
+            Expr::Literal(l) => Ok(Expr::Literal(l)),
             Expr::Index(mut i) => {
                 i.array = Box::new(self.handle_non_const_expr(*i.array, scope)?);
                 i.index = Box::new(self.handle_non_const_expr(*i.index, scope)?);
@@ -448,9 +481,7 @@ impl<'compiler> ConstEval<'compiler> {
                 a.args = new_args;
                 Ok(Expr::AccessFnCall(a))
             }
-            Expr::This(t) => {
-                Ok(Expr::This(t))
-            }
+            Expr::This(t) => Ok(Expr::This(t)),
             Expr::As(mut a) => {
                 a.expr = Box::new(self.handle_non_const_expr(*a.expr, scope)?);
                 a.target_ty = self.handle_type(a.target_ty, scope)?;
@@ -509,36 +540,39 @@ impl<'compiler> ConstEval<'compiler> {
                         return Err(ParseErr {
                             ty: ParseErrType::NotConstFunction(f.function),
                             ctx: f.name_tkn,
-                            hint: Some("try replacing with a constantly callable function like `sin`".to_string()),
-                        })
+                            hint: Some(
+                                "try replacing with a constantly callable function like `sin`"
+                                    .to_string(),
+                            ),
+                        });
                     }
                     Err(BuiltinFnError::IllegalParamCount) => {
                         return Err(ParseErr {
                             ty: ParseErrType::IllegalParamCountBuiltin(f.function),
                             ctx: f.name_tkn,
                             hint: None,
-                        })
+                        });
                     }
                     Err(BuiltinFnError::IllegalParams) => {
                         return Err(ParseErr {
                             ty: ParseErrType::IllegalParams(f.function),
                             ctx: f.name_tkn,
                             hint: None,
-                        })
+                        });
                     }
                     Err(BuiltinFnError::NotImplemented) => {
                         return Err(ParseErr {
                             ty: ParseErrType::CompilerVersionAlpha,
                             ctx: f.name_tkn,
                             hint: None,
-                        })
+                        });
                     }
                     Err(BuiltinFnError::Other(a)) => {
                         return Err(ParseErr {
                             ty: a,
                             ctx: f.name_tkn,
                             hint: None,
-                        })
+                        });
                     }
                 };
 
@@ -552,13 +586,16 @@ impl<'compiler> ConstEval<'compiler> {
                 let literal = self.handle_const_expr(*a.parent, scope)?;
 
                 if let Literal::StructLit { ty, items } = literal.lit {
-                    let Type::StructRef(ty) = *ty else { unreachable!() };
-                    let Some((_, lit)) = items.into_iter().find(|(name, _)| name == &a.child.val) else {
+                    let Type::StructRef(ty) = *ty else {
+                        unreachable!()
+                    };
+                    let Some((_, lit)) = items.into_iter().find(|(name, _)| name == &a.child.val)
+                    else {
                         return Err(ParseErr {
                             hint: Some(format!("replace .{} with a different field", a.child.val)),
                             ty: ParseErrType::NoSuchField(ty.debug_name, a.child.val),
                             ctx: a.child.tkn,
-                        })
+                        });
                     };
 
                     Ok(LitExpr {
@@ -567,15 +604,28 @@ impl<'compiler> ConstEval<'compiler> {
                         lit_tkn: TokCtx::merge(literal.lit_tkn, a.child.tkn),
                     })
                 } else if literal.lit.is_swizzleable() {
-                    let swizzle_parts = a.child.val.chars().map(|c| c.swizzle_part().ok_or(c)).try_collect::<usize, Vec<_>, char>();
+                    let swizzle_parts = a
+                        .child
+                        .val
+                        .chars()
+                        .map(|c| c.swizzle_part().ok_or(c))
+                        .try_collect::<usize, Vec<_>, char>();
                     let parts = match swizzle_parts {
                         Ok(parts) => parts,
                         Err(e) => {
-                            let corrected = a.child.val.chars().filter(|c| c.swizzle_part().is_some()).collect::<String>();
+                            let corrected = a
+                                .child
+                                .val
+                                .chars()
+                                .filter(|c| c.swizzle_part().is_some())
+                                .collect::<String>();
                             return Err(ParseErr {
                                 ty: ParseErrType::IllegalSwizzleComponent(e),
                                 ctx: a.child.tkn,
-                                hint: Some(format!("remove `{}` from swizzle: `{}.{}`", e, literal.lit_tkn, corrected)),
+                                hint: Some(format!(
+                                    "remove `{}` from swizzle: `{}.{}`",
+                                    e, literal.lit_tkn, corrected
+                                )),
                             });
                         }
                     };
@@ -585,22 +635,39 @@ impl<'compiler> ConstEval<'compiler> {
                         return Err(ParseErr {
                             ty: ParseErrType::SwizzleTooLong,
                             ctx: a.child.tkn,
-                            hint: Some(format!("remove trailing components from swizzle: `{}.{}`", literal.lit_tkn, new_swizzle)),
-                        })
+                            hint: Some(format!(
+                                "remove trailing components from swizzle: `{}.{}`",
+                                literal.lit_tkn, new_swizzle
+                            )),
+                        });
                     }
 
                     let lit = match literal.lit.swizzle(parts) {
                         Ok(l) => l,
                         Err(e) => {
-                            let illegal_component = a.child.val[e..=e].chars().next().expect("this just shouldn't fail");
+                            let illegal_component = a.child.val[e..=e]
+                                .chars()
+                                .next()
+                                .expect("this just shouldn't fail");
                             let max_size = literal.lit.max_swizzle_size();
-                            let corrected = a.child.val.chars().filter(|c|
-                                c.swizzle_part().expect("already checked this") < max_size
-                            ).collect::<String>();
+                            let corrected = a
+                                .child
+                                .val
+                                .chars()
+                                .filter(|c| {
+                                    c.swizzle_part().expect("already checked this") < max_size
+                                })
+                                .collect::<String>();
                             return Err(ParseErr {
-                                ty: ParseErrType::SwizzleComponentOutOfBounds(illegal_component, literal.lit.ty()),
+                                ty: ParseErrType::SwizzleComponentOutOfBounds(
+                                    illegal_component,
+                                    literal.lit.ty(),
+                                ),
                                 ctx: a.child.tkn,
-                                hint: Some(format!("remove `{}` from swizzle: `{}.{}`", illegal_component, literal.lit_tkn, corrected)),
+                                hint: Some(format!(
+                                    "remove `{}` from swizzle: `{}.{}`",
+                                    illegal_component, literal.lit_tkn, corrected
+                                )),
                             });
                         }
                     };
@@ -614,8 +681,11 @@ impl<'compiler> ConstEval<'compiler> {
                     return Err(ParseErr {
                         ty: ParseErrType::AccessNotAllowed(literal.lit.ty()),
                         ctx: TokCtx::merge(a.dot_tkn, a.child.tkn),
-                        hint: Some(format!("try removing the access expression: `{}`", literal.lit_tkn)),
-                    })
+                        hint: Some(format!(
+                            "try removing the access expression: `{}`",
+                            literal.lit_tkn
+                        )),
+                    });
                 }
             }
 
@@ -626,42 +696,58 @@ impl<'compiler> ConstEval<'compiler> {
                     return Err(ParseErr {
                         ty: ParseErrType::NotAConstant,
                         ctx: v.ident.tkn,
-                        hint: Some(format!("try removing `{}` or replacing with the name of a constant", v.ident.val)),
-                    })
+                        hint: Some(format!(
+                            "try removing `{}` or replacing with the name of a constant",
+                            v.ident.val
+                        )),
+                    });
                 };
                 if variable.is_currently_being_visited {
                     return Err(ParseErr {
                         ty: ParseErrType::CyclicalConstant,
                         ctx: v.ident.tkn,
-                        hint: Some(format!("try removing the cyclical constant definition by removing `{}` from the expression", v.ident.val)),
-                    })
+                        hint: Some(format!(
+                            "try removing the cyclical constant definition by removing `{}` from the expression",
+                            v.ident.val
+                        )),
+                    });
                 }
                 if !variable.cnst {
                     return Err(ParseErr {
                         ty: ParseErrType::NotAConstant,
                         ctx: v.ident.tkn,
-                        hint: Some(format!("try removing `{}` or replacing with the name of a constant", v.ident.val)),
-                    })
+                        hint: Some(format!(
+                            "try removing `{}` or replacing with the name of a constant",
+                            v.ident.val
+                        )),
+                    });
                 }
                 if variable.constant.is_none() {
                     if let Some(ty) = variable.ty.take() {
                         variable.ty = Some(self.handle_type(ty, &variable.scope)?);
                     }
                     variable.is_currently_being_visited = true;
-                    let lit = self.handle_const_expr(variable.init.take().expect("const init must exist"), scope)?;
+                    let lit = self.handle_const_expr(
+                        variable.init.take().expect("const init must exist"),
+                        scope,
+                    )?;
                     variable.constant = Some(lit.clone());
                     variable.init = Some(Expr::Literal(lit));
                     variable.is_currently_being_visited = false;
 
                     if !self.compiler.options.optimization.force_cost_eval {
-
-                        println!("WARNING: variable `{}` has to be evaluated for type resolution, but experimental const eval is off", v.ident.val)
+                        println!(
+                            "WARNING: variable `{}` has to be evaluated for type resolution, but experimental const eval is off",
+                            v.ident.val
+                        )
 
                         // TODO: emit warning
                     }
-
                 }
-                let mut cnst = variable.constant.clone().expect("const should have been initialized by now");
+                let mut cnst = variable
+                    .constant
+                    .clone()
+                    .expect("const should have been initialized by now");
                 cnst.lit_tkn = v.ident.tkn;
                 Ok(cnst)
             }
@@ -674,9 +760,11 @@ impl<'compiler> ConstEval<'compiler> {
                         ty: ParseErrType::NotAnArray,
                         ctx: literal.lit_tkn,
                         hint: Some("tuple indexing is only permitted on tuple values".to_string()),
-                    })
+                    });
                 };
-                let Type::ArrayOf(ty) = *ty else { unreachable!() };
+                let Type::ArrayOf(ty) = *ty else {
+                    unreachable!()
+                };
 
                 let index_expr = self.handle_const_expr(*i.index, scope)?;
                 let index = match index_expr.lit {
@@ -686,32 +774,44 @@ impl<'compiler> ConstEval<'compiler> {
                         return Err(ParseErr {
                             ty: ParseErrType::NegativeArraySize(i),
                             ctx: index_expr.lit_tkn,
-                            hint: Some(format!("try making the array index positive: `{}[{}]`", literal.lit_tkn, -i)),
-                        })
+                            hint: Some(format!(
+                                "try making the array index positive: `{}[{}]`",
+                                literal.lit_tkn, -i
+                            )),
+                        });
                     }
                     Literal::FloatLit(_) | Literal::DoubleLit(_) => {
                         return Err(ParseErr {
                             ty: ParseErrType::IllegalArrayDim(index_expr.lit.ty()),
-                            hint: Some(format!("try casting the size to a uint: `{}[{} as uint]`", literal.lit_tkn, index_expr.lit_tkn)),
+                            hint: Some(format!(
+                                "try casting the size to a uint: `{}[{} as uint]`",
+                                literal.lit_tkn, index_expr.lit_tkn
+                            )),
                             ctx: index_expr.lit_tkn,
-                        })
+                        });
                     }
                     l => {
                         return Err(ParseErr {
                             ty: ParseErrType::IllegalArrayDim(l.ty()),
                             ctx: index_expr.lit_tkn,
-                            hint: Some(format!("try replacing with a whole positive number: `{}[10]`", literal.lit_tkn)),
-                        })
+                            hint: Some(format!(
+                                "try replacing with a whole positive number: `{}[10]`",
+                                literal.lit_tkn
+                            )),
+                        });
                     }
                 };
-
 
                 if index >= len {
                     return Err(ParseErr {
                         ty: ParseErrType::ArrayIndexOutOfBounds(1u32, len),
                         ctx: index_expr.lit_tkn,
-                        hint: Some(format!("replace out of bounds literal `{}` with a number between `0` and `{}`", index, len - 1)),
-                    })
+                        hint: Some(format!(
+                            "replace out of bounds literal `{}` with a number between `0` and `{}`",
+                            index,
+                            len - 1
+                        )),
+                    });
                 }
 
                 let item = items[index as usize].clone();
@@ -733,7 +833,7 @@ impl<'compiler> ConstEval<'compiler> {
                         ty: ParseErrType::TypeError(PrimitiveType::Bool.into(), cond.lit.ty()),
                         ctx: cond.lit_tkn,
                         hint: Some("replace condition of ternary statement with an expression that evaluates to a boolean like `true && (false || true)`".to_string()),
-                    })
+                    });
                 };
 
                 let lit = if cond_val { yes.lit } else { no.lit };
@@ -752,7 +852,7 @@ impl<'compiler> ConstEval<'compiler> {
                         ty: ParseErrType::NotATuple,
                         ctx: literal.lit_tkn,
                         hint: Some("tuple indexing is only permitted on tuple values".to_string()),
-                    })
+                    });
                 };
 
                 let Type::Tuple(ty) = *ty else { unreachable!() };
@@ -761,8 +861,12 @@ impl<'compiler> ConstEval<'compiler> {
                     return Err(ParseErr {
                         ty: ParseErrType::TupleIndexOutOfBounds(t.component, items.len() as u32),
                         ctx: t.component_tkn,
-                        hint: Some(format!("replace out of bounds literal `{}` with a number between `0` and `{}`", t.component, items.len() - 1)),
-                    })
+                        hint: Some(format!(
+                            "replace out of bounds literal `{}` with a number between `0` and `{}`",
+                            t.component,
+                            items.len() - 1
+                        )),
+                    });
                 }
 
                 let item = items[t.component as usize].clone();
@@ -781,8 +885,11 @@ impl<'compiler> ConstEval<'compiler> {
                     return Err(ParseErr {
                         ty: ParseErrType::CannotCastToType(a.target_ty),
                         ctx: a.as_tkn,
-                        hint: Some("only primitive types like `int` or `f32` may be used as cast targets".to_string()),
-                    })
+                        hint: Some(
+                            "only primitive types like `int` or `f32` may be used as cast targets"
+                                .to_string(),
+                        ),
+                    });
                 };
 
                 let lit_ty = literal.lit.ty();
@@ -791,14 +898,21 @@ impl<'compiler> ConstEval<'compiler> {
                     return Err(ParseErr {
                         ty: ParseErrType::CannotCastFromType(lit_ty),
                         ctx: a.as_tkn,
-                        hint: Some("only primitive types like `int` or `f32` may be cast".to_string()),
-                    })
+                        hint: Some(
+                            "only primitive types like `int` or `f32` may be cast".to_string(),
+                        ),
+                    });
                 };
 
                 if !from.ty.is_castable(to.ty) {
                     let hint = if let Some(middleman) = from.ty.in_between_cast_type(to.ty) {
-                        Some(format!("try adding an in between cast: `{} as {} as {}`", literal.lit_tkn, middleman, to.ty))
-                    } else { None };
+                        Some(format!(
+                            "try adding an in between cast: `{} as {} as {}`",
+                            literal.lit_tkn, middleman, to.ty
+                        ))
+                    } else {
+                        None
+                    };
 
                     return Err(ParseErr {
                         ty: ParseErrType::InvalidCast(from.ty, to.ty),
@@ -827,8 +941,11 @@ impl<'compiler> ConstEval<'compiler> {
                             return Err(ParseErr {
                                 ty: ParseErrType::ArrayTypeMismatch,
                                 ctx: value.lit_tkn,
-                                hint: Some("replace erroneous type value with a different value".to_string()),
-                            })
+                                hint: Some(
+                                    "replace erroneous type value with a different value"
+                                        .to_string(),
+                                ),
+                            });
                         }
                     } else {
                         ty = Some(value.lit.ty());
@@ -838,17 +955,20 @@ impl<'compiler> ConstEval<'compiler> {
                 }
 
                 let ty = ty.unwrap_or(Type::Void);
-                let ty = Type::ArrayOf(ArrayType {
-                    component: Box::new(ty),
-                    brack1_tkn: TokCtx::empty(),
-                    dimension: None,
-                    evaluated: Some(args.len() as u32),
-                    evaluated_tok: None,
-                    brack2_tkn: TokCtx::empty(),
-                    default_size: None,
-                    default_size_tkn: None,
-                    default_kw_tkn: None,
-                }.into());
+                let ty = Type::ArrayOf(
+                    ArrayType {
+                        component: Box::new(ty),
+                        brack1_tkn: TokCtx::empty(),
+                        dimension: None,
+                        evaluated: Some(args.len() as u32),
+                        evaluated_tok: None,
+                        brack2_tkn: TokCtx::empty(),
+                        default_size: None,
+                        default_size_tkn: None,
+                        default_kw_tkn: None,
+                    }
+                    .into(),
+                );
 
                 Ok(LitExpr {
                     lit: Literal::ArrayLit {
@@ -897,8 +1017,11 @@ impl<'compiler> ConstEval<'compiler> {
                     return Err(ParseErr {
                         ty: ParseErrType::CyclicalConstantInStruct,
                         ctx: TokCtx::merge(c.name.tkn, c.brace2_tkn),
-                        hint: Some(format!("try removing the reference to this constant from the definition of `{}`, or avoid using this struct in the constant", c.name.val)),
-                    })
+                        hint: Some(format!(
+                            "try removing the reference to this constant from the definition of `{}`, or avoid using this struct in the constant",
+                            c.name.val
+                        )),
+                    });
                 }
 
                 if desired_struct.resolved_fields.is_none() {
@@ -915,7 +1038,10 @@ impl<'compiler> ConstEval<'compiler> {
                     desired_struct.resolved_fields = Some(resolved_fields);
                 }
 
-                let mut remaining_fields = desired_struct.resolved_fields.clone().expect("resolved struct must have resolved fields");
+                let mut remaining_fields = desired_struct
+                    .resolved_fields
+                    .clone()
+                    .expect("resolved struct must have resolved fields");
                 let mut existing_fields = HashSet::new();
                 drop(desired_struct_owned);
 
@@ -927,7 +1053,7 @@ impl<'compiler> ConstEval<'compiler> {
                             hint: Some(format!("remove `{}: {}`", arg.name.val, value.lit_tkn)),
                             ty: ParseErrType::DuplicateField(c.name.val, arg.name.val),
                             ctx: TokCtx::merge(arg.name.tkn, value.lit_tkn),
-                        })
+                        });
                     }
 
                     if let Some((expected_type, _)) = remaining_fields.remove(&arg.name.val) {
@@ -935,15 +1061,19 @@ impl<'compiler> ConstEval<'compiler> {
                             return Err(ParseErr {
                                 ty: ParseErrType::TypeError(expected_type, value.lit.ty()),
                                 ctx: value.lit_tkn,
-                                hint: Some(format!("change type of `{}` to `{}`", arg.name.val, value.lit.ty())),
-                            })
+                                hint: Some(format!(
+                                    "change type of `{}` to `{}`",
+                                    arg.name.val,
+                                    value.lit.ty()
+                                )),
+                            });
                         }
                     } else {
                         return Err(ParseErr {
                             hint: Some(format!("remove `{}: {}`", arg.name.val, value.lit_tkn)),
                             ty: ParseErrType::NoSuchField(c.name.val, arg.name.val),
                             ctx: TokCtx::merge(arg.name.tkn, value.lit_tkn),
-                        })
+                        });
                     }
 
                     args.push((arg.name.val, value.lit));
@@ -955,7 +1085,7 @@ impl<'compiler> ConstEval<'compiler> {
                         ty: ParseErrType::MissingFields(c.name.val, remaining),
                         ctx: c.brace2_tkn,
                         hint: Some("try adding the missing fields to constructor".to_string()),
-                    })
+                    });
                 }
 
                 let ty = Type::StructRef(StructRef {
@@ -974,55 +1104,41 @@ impl<'compiler> ConstEval<'compiler> {
                 })
             }
 
-            Expr::This(t) => {
-                Err(ParseErr {
-                    ty: ParseErrType::ThisInConst,
-                    ctx: t.this_tkn,
-                    hint: None,
-                })
-            }
-            Expr::Block(b) => {
-                Err(ParseErr {
-                    ty: ParseErrType::BlockInConst,
-                    ctx: TokCtx::merge(b.open_tkn, b.close_tkn),
-                    hint: None,
-                })
-            }
-            Expr::FnCall(f) => {
-                Err(ParseErr {
-                    ty: ParseErrType::FunctionInConst,
-                    ctx: TokCtx::merge(f.ident.tkn, f.close_tkn),
-                    hint: None,
-                })
-            }
-            Expr::AccessFnCall(a) => {
-                Err(ParseErr {
-                    ty: ParseErrType::FunctionInConst,
-                    ctx: TokCtx::merge(a.ident.tkn, a.close_tkn),
-                    hint: None,
-                })
-            }
-            Expr::Constructor(c) => {
-                Err(ParseErr {
-                    ty: ParseErrType::FunctionInConst,
-                    ctx: TokCtx::merge(c.ident.tkn, c.close_tkn),
-                    hint: None,
-                })
-            }
-            Expr::PreFix(p) => {
-                Err(ParseErr {
-                    ty: ParseErrType::ModificationInConst,
-                    ctx: p.op_tkn,
-                    hint: None,
-                })
-            }
-            Expr::PostFix(p) => {
-                Err(ParseErr {
-                    ty: ParseErrType::ModificationInConst,
-                    ctx: p.op_tkn,
-                    hint: None,
-                })
-            }
+            Expr::This(t) => Err(ParseErr {
+                ty: ParseErrType::ThisInConst,
+                ctx: t.this_tkn,
+                hint: None,
+            }),
+            Expr::Block(b) => Err(ParseErr {
+                ty: ParseErrType::BlockInConst,
+                ctx: TokCtx::merge(b.open_tkn, b.close_tkn),
+                hint: None,
+            }),
+            Expr::FnCall(f) => Err(ParseErr {
+                ty: ParseErrType::FunctionInConst,
+                ctx: TokCtx::merge(f.ident.tkn, f.close_tkn),
+                hint: None,
+            }),
+            Expr::AccessFnCall(a) => Err(ParseErr {
+                ty: ParseErrType::FunctionInConst,
+                ctx: TokCtx::merge(a.ident.tkn, a.close_tkn),
+                hint: None,
+            }),
+            Expr::Constructor(c) => Err(ParseErr {
+                ty: ParseErrType::FunctionInConst,
+                ctx: TokCtx::merge(c.ident.tkn, c.close_tkn),
+                hint: None,
+            }),
+            Expr::PreFix(p) => Err(ParseErr {
+                ty: ParseErrType::ModificationInConst,
+                ctx: p.op_tkn,
+                hint: None,
+            }),
+            Expr::PostFix(p) => Err(ParseErr {
+                ty: ParseErrType::ModificationInConst,
+                ctx: p.op_tkn,
+                hint: None,
+            }),
             Expr::Assign(a) => {
                 // TODO: figure out how to print a nice error
                 Err(ParseErr {
@@ -1031,26 +1147,31 @@ impl<'compiler> ConstEval<'compiler> {
                     hint: Some("Remove assignment from inside const expression".to_string()),
                 })
             }
-            Expr::Nonuniform(n) => {
-                Err(ParseErr {
-                    ty: ParseErrType::NotAllowed,
-                    ctx: n.nonuniform_tkn,
-                    hint: None,
-                })
-            }
-            Expr::If(i) => {
-                Err(ParseErr {
-                    ty: ParseErrType::CompilerVersionAlpha,
-                    ctx: i.if_tkn,
-                    hint: Some(format!("const if statements and const functions are not supported yet, for now try replacing with a tetrahedron operator: `{} ? ... : ...`", TokCtx::merge(i.l_paren, i.r_paren))),
-                })
-            }
+            Expr::Nonuniform(n) => Err(ParseErr {
+                ty: ParseErrType::NotAllowed,
+                ctx: n.nonuniform_tkn,
+                hint: None,
+            }),
+            Expr::If(i) => Err(ParseErr {
+                ty: ParseErrType::CompilerVersionAlpha,
+                ctx: i.if_tkn,
+                hint: Some(format!(
+                    "const if statements and const functions are not supported yet, for now try replacing with a tetrahedron operator: `{} ? ... : ...`",
+                    TokCtx::merge(i.l_paren, i.r_paren)
+                )),
+            }),
         }
     }
 
     // my very tuff completely unreadable macros generate some trivially obviously useless shit but like who the fuck cares it saves so many lines of code
     #[allow(clippy::unnecessary_cast, unused_comparisons)]
-    fn apply_bin_op(&mut self, lhs: LitExpr, op: Operator, ctx: TokCtx, rhs: LitExpr) -> parser::Result<LitExpr> {
+    fn apply_bin_op(
+        &mut self,
+        lhs: LitExpr,
+        op: Operator,
+        ctx: TokCtx,
+        rhs: LitExpr,
+    ) -> parser::Result<LitExpr> {
         macro_rules! single_type_binop {
             (
                 $op:literal,
@@ -1326,7 +1447,7 @@ impl<'compiler> ConstEval<'compiler> {
                     lit,
                     lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
                 })
-            },
+            }
             Operator::Or => {
                 let lit = single_type_binop!("||", (BoolLit), (BVec2, BVec3, BVec4), (), (a, b) => a || b)?;
                 Ok(LitExpr {
@@ -1375,15 +1496,24 @@ impl<'compiler> ConstEval<'compiler> {
                         ty: Some(lit.ty()),
                         lit,
                         lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
-                    })
+                    });
                 } else if !lhs.lit.is_matrix() || !rhs.lit.is_matrix() {
                     let lhs_lit = lhs.lit;
                     let rhs_lit = rhs.lit;
                     let lhs_ty = lhs_lit.ty();
                     let rhs_ty = rhs_lit.ty();
-                    return if let Some(lit) = matrix_scalar!(lhs_lit + rhs_lit,
-                        (FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit),
-                        (Mat2, DMat2, Mat3, DMat3, Mat4, DMat4, Mat2x3, DMat2x3, Mat2x4, DMat2x4, Mat3x2, DMat3x2, Mat3x4, DMat3x4, Mat4x2, DMat4x2, Mat4x3, DMat4x3)
+                    return if let Some(lit) = matrix_scalar!(
+                        lhs_lit + rhs_lit,
+                        (
+                            FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit,
+                            FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit,
+                            FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit
+                        ),
+                        (
+                            Mat2, DMat2, Mat3, DMat3, Mat4, DMat4, Mat2x3, DMat2x3, Mat2x4,
+                            DMat2x4, Mat3x2, DMat3x2, Mat3x4, DMat3x4, Mat4x2, DMat4x2, Mat4x3,
+                            DMat4x3
+                        )
                     ) {
                         let lit = lit?;
                         Ok(LitExpr {
@@ -1431,7 +1561,7 @@ impl<'compiler> ConstEval<'compiler> {
                     lit,
                     lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
                 })
-            },
+            }
 
             Operator::Minus => {
                 if !lhs.lit.is_matrix() && !rhs.lit.is_matrix() {
@@ -1447,15 +1577,24 @@ impl<'compiler> ConstEval<'compiler> {
                         ty: Some(lit.ty()),
                         lit,
                         lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
-                    })
+                    });
                 } else if !lhs.lit.is_matrix() || !rhs.lit.is_matrix() {
                     let lhs_lit = lhs.lit;
                     let rhs_lit = rhs.lit;
                     let lhs_ty = lhs_lit.ty();
                     let rhs_ty = rhs_lit.ty();
-                    return if let Some(lit) = matrix_scalar!(lhs_lit - rhs_lit,
-                        (FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit),
-                        (Mat2, DMat2, Mat3, DMat3, Mat4, DMat4, Mat2x3, DMat2x3, Mat2x4, DMat2x4, Mat3x2, DMat3x2, Mat3x4, DMat3x4, Mat4x2, DMat4x2, Mat4x3, DMat4x3)
+                    return if let Some(lit) = matrix_scalar!(
+                        lhs_lit - rhs_lit,
+                        (
+                            FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit,
+                            FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit,
+                            FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit
+                        ),
+                        (
+                            Mat2, DMat2, Mat3, DMat3, Mat4, DMat4, Mat2x3, DMat2x3, Mat2x4,
+                            DMat2x4, Mat3x2, DMat3x2, Mat3x4, DMat3x4, Mat4x2, DMat4x2, Mat4x3,
+                            DMat4x3
+                        )
                     ) {
                         let lit = lit?;
                         Ok(LitExpr {
@@ -1518,7 +1657,7 @@ impl<'compiler> ConstEval<'compiler> {
                         ty: Some(lit.ty()),
                         lit,
                         lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
-                    })
+                    });
                 }
 
                 let lhs_ty = lhs.lit.ty();
@@ -1597,77 +1736,60 @@ impl<'compiler> ConstEval<'compiler> {
                 if lhs.lit.is_matrix() && rhs.lit.is_matrix() {
                     // Cmxn * Cnxp = Cmxp
                     lit = matrix_matrix_multiplication!(
-                        (Mat2,   Mat2,   2, 2, 2, Mat2),
-                        (Mat2,   Mat3x2, 2, 2, 3, Mat3x2),
-                        (Mat2,   Mat4x2, 2, 2, 4, Mat4x2),
-
+                        (Mat2, Mat2, 2, 2, 2, Mat2),
+                        (Mat2, Mat3x2, 2, 2, 3, Mat3x2),
+                        (Mat2, Mat4x2, 2, 2, 4, Mat4x2),
                         (Mat3x2, Mat2x3, 2, 3, 2, Mat2),
-                        (Mat3x2, Mat3,   2, 3, 3, Mat3x2),
+                        (Mat3x2, Mat3, 2, 3, 3, Mat3x2),
                         (Mat3x2, Mat4x3, 2, 3, 4, Mat4x2),
-
                         (Mat4x2, Mat2x4, 2, 4, 2, Mat2),
                         (Mat4x2, Mat3x4, 2, 4, 3, Mat3x2),
-                        (Mat4x2, Mat4,   2, 4, 4, Mat4x2),
-
-                        (Mat2x3, Mat2,   3, 2, 2, Mat2x3),
+                        (Mat4x2, Mat4, 2, 4, 4, Mat4x2),
+                        (Mat2x3, Mat2, 3, 2, 2, Mat2x3),
                         (Mat2x3, Mat3x2, 3, 2, 3, Mat3),
                         (Mat2x3, Mat4x2, 3, 2, 4, Mat4x3),
-
-                        (Mat3,   Mat2x3, 3, 3, 2, Mat2x3),
-                        (Mat3,   Mat3,   3, 3, 3, Mat3),
-                        (Mat3,   Mat4x3, 3, 3, 4, Mat4x3),
-
+                        (Mat3, Mat2x3, 3, 3, 2, Mat2x3),
+                        (Mat3, Mat3, 3, 3, 3, Mat3),
+                        (Mat3, Mat4x3, 3, 3, 4, Mat4x3),
                         (Mat4x3, Mat2x4, 3, 4, 2, Mat2x3),
                         (Mat4x3, Mat3x4, 3, 4, 3, Mat3),
-                        (Mat4x3, Mat4,   3, 4, 4, Mat4x3),
-
-                        (Mat2x4, Mat2,   4, 2, 2, Mat2x4),
+                        (Mat4x3, Mat4, 3, 4, 4, Mat4x3),
+                        (Mat2x4, Mat2, 4, 2, 2, Mat2x4),
                         (Mat2x4, Mat3x2, 4, 2, 3, Mat3x4),
                         (Mat2x4, Mat4x2, 4, 2, 4, Mat4),
-
                         (Mat3x4, Mat2x3, 4, 3, 2, Mat2x4),
-                        (Mat3x4, Mat3,   4, 3, 3, Mat3x4),
+                        (Mat3x4, Mat3, 4, 3, 3, Mat3x4),
                         (Mat3x4, Mat4x3, 4, 3, 4, Mat4),
-
-                        (Mat4,   Mat2x4, 4, 4, 2, Mat2x4),
-                        (Mat4,   Mat3x4, 4, 4, 3, Mat3x4),
-                        (Mat4,   Mat4,   4, 4, 4, Mat4),
-
-                        (DMat2,   DMat2,   2, 2, 2, DMat2),
-                        (DMat2,   DMat3x2, 2, 2, 3, DMat3x2),
-                        (DMat2,   DMat4x2, 2, 2, 4, DMat4x2),
-
+                        (Mat4, Mat2x4, 4, 4, 2, Mat2x4),
+                        (Mat4, Mat3x4, 4, 4, 3, Mat3x4),
+                        (Mat4, Mat4, 4, 4, 4, Mat4),
+                        (DMat2, DMat2, 2, 2, 2, DMat2),
+                        (DMat2, DMat3x2, 2, 2, 3, DMat3x2),
+                        (DMat2, DMat4x2, 2, 2, 4, DMat4x2),
                         (DMat3x2, DMat2x3, 2, 3, 2, DMat2),
-                        (DMat3x2, DMat3,   2, 3, 3, DMat3x2),
+                        (DMat3x2, DMat3, 2, 3, 3, DMat3x2),
                         (DMat3x2, DMat4x3, 2, 3, 4, DMat4x2),
-
                         (DMat4x2, DMat2x4, 2, 4, 2, DMat2),
                         (DMat4x2, DMat3x4, 2, 4, 3, DMat3x2),
-                        (DMat4x2, DMat4,   2, 4, 4, DMat4x2),
-
-                        (DMat2x3, DMat2,   3, 2, 2, DMat2x3),
+                        (DMat4x2, DMat4, 2, 4, 4, DMat4x2),
+                        (DMat2x3, DMat2, 3, 2, 2, DMat2x3),
                         (DMat2x3, DMat3x2, 3, 2, 3, DMat3),
                         (DMat2x3, DMat4x2, 3, 2, 4, DMat4x3),
-
-                        (DMat3,   DMat2x3, 3, 3, 2, DMat2x3),
-                        (DMat3,   DMat3,   3, 3, 3, DMat3),
-                        (DMat3,   DMat4x3, 3, 3, 4, DMat4x3),
-
+                        (DMat3, DMat2x3, 3, 3, 2, DMat2x3),
+                        (DMat3, DMat3, 3, 3, 3, DMat3),
+                        (DMat3, DMat4x3, 3, 3, 4, DMat4x3),
                         (DMat4x3, DMat2x4, 3, 4, 2, DMat2x3),
                         (DMat4x3, DMat3x4, 3, 4, 3, DMat3),
-                        (DMat4x3, DMat4,   3, 4, 4, DMat4x3),
-
-                        (DMat2x4, DMat2,   4, 2, 2, DMat2x4),
+                        (DMat4x3, DMat4, 3, 4, 4, DMat4x3),
+                        (DMat2x4, DMat2, 4, 2, 2, DMat2x4),
                         (DMat2x4, DMat3x2, 4, 2, 3, DMat3x4),
                         (DMat2x4, DMat4x2, 4, 2, 4, DMat4),
-
                         (DMat3x4, DMat2x3, 4, 3, 2, DMat2x4),
-                        (DMat3x4, DMat3,   4, 3, 3, DMat3x4),
+                        (DMat3x4, DMat3, 4, 3, 3, DMat3x4),
                         (DMat3x4, DMat4x3, 4, 3, 4, DMat4),
-
-                        (DMat4,   DMat2x4, 4, 4, 2, DMat2x4),
-                        (DMat4,   DMat3x4, 4, 4, 3, DMat3x4),
-                        (DMat4,   DMat4,   4, 4, 4, DMat4)
+                        (DMat4, DMat2x4, 4, 4, 2, DMat2x4),
+                        (DMat4, DMat3x4, 4, 4, 3, DMat3x4),
+                        (DMat4, DMat4, 4, 4, 4, DMat4)
                     );
                 } else {
                     lit = matrix_vector_multiplication!(
@@ -1755,15 +1877,24 @@ impl<'compiler> ConstEval<'compiler> {
                         ty: Some(lit.ty()),
                         lit,
                         lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
-                    })
+                    });
                 } else if !lhs.lit.is_matrix() || !rhs.lit.is_matrix() {
                     let lhs_lit = lhs.lit;
                     let rhs_lit = rhs.lit;
                     let lhs_ty = lhs_lit.ty();
                     let rhs_ty = rhs_lit.ty();
-                    return if let Some(lit) = matrix_scalar!(lhs_lit / rhs_lit,
-                        (FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit),
-                        (Mat2, DMat2, Mat3, DMat3, Mat4, DMat4, Mat2x3, DMat2x3, Mat2x4, DMat2x4, Mat3x2, DMat3x2, Mat3x4, DMat3x4, Mat4x2, DMat4x2, Mat4x3, DMat4x3)
+                    return if let Some(lit) = matrix_scalar!(
+                        lhs_lit / rhs_lit,
+                        (
+                            FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit,
+                            FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit,
+                            FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit
+                        ),
+                        (
+                            Mat2, DMat2, Mat3, DMat3, Mat4, DMat4, Mat2x3, DMat2x3, Mat2x4,
+                            DMat2x4, Mat3x2, DMat3x2, Mat3x4, DMat3x4, Mat4x2, DMat4x2, Mat4x3,
+                            DMat4x3
+                        )
                     ) {
                         let lit = lit?;
                         Ok(LitExpr {
@@ -1781,7 +1912,11 @@ impl<'compiler> ConstEval<'compiler> {
                 }
 
                 Err(ParseErr {
-                    ty: ParseErrType::InvalidBinaryOperationForTypes(lhs.lit.ty(), rhs.lit.ty(), op),
+                    ty: ParseErrType::InvalidBinaryOperationForTypes(
+                        lhs.lit.ty(),
+                        rhs.lit.ty(),
+                        op,
+                    ),
                     hint: Some(format!("Try using valid types for the `{op}` operator")),
                     ctx,
                 })
@@ -1800,15 +1935,24 @@ impl<'compiler> ConstEval<'compiler> {
                         ty: Some(lit.ty()),
                         lit,
                         lit_tkn: TokCtx::merge(lhs.lit_tkn, rhs.lit_tkn),
-                    })
+                    });
                 } else if !lhs.lit.is_matrix() || !rhs.lit.is_matrix() {
                     let lhs_lit = lhs.lit;
                     let rhs_lit = rhs.lit;
                     let lhs_ty = lhs_lit.ty();
                     let rhs_ty = rhs_lit.ty();
-                    return if let Some(lit) = matrix_scalar!(lhs_lit % rhs_lit,
-                        (FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit),
-                        (Mat2, DMat2, Mat3, DMat3, Mat4, DMat4, Mat2x3, DMat2x3, Mat2x4, DMat2x4, Mat3x2, DMat3x2, Mat3x4, DMat3x4, Mat4x2, DMat4x2, Mat4x3, DMat4x3)
+                    return if let Some(lit) = matrix_scalar!(
+                        lhs_lit % rhs_lit,
+                        (
+                            FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit,
+                            FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit,
+                            FloatLit, DoubleLit, FloatLit, DoubleLit, FloatLit, DoubleLit
+                        ),
+                        (
+                            Mat2, DMat2, Mat3, DMat3, Mat4, DMat4, Mat2x3, DMat2x3, Mat2x4,
+                            DMat2x4, Mat3x2, DMat3x2, Mat3x4, DMat3x4, Mat4x2, DMat4x2, Mat4x3,
+                            DMat4x3
+                        )
                     ) {
                         let lit = lit?;
                         Ok(LitExpr {
@@ -1826,7 +1970,11 @@ impl<'compiler> ConstEval<'compiler> {
                 }
 
                 Err(ParseErr {
-                    ty: ParseErrType::InvalidBinaryOperationForTypes(lhs.lit.ty(), rhs.lit.ty(), op),
+                    ty: ParseErrType::InvalidBinaryOperationForTypes(
+                        lhs.lit.ty(),
+                        rhs.lit.ty(),
+                        op,
+                    ),
                     hint: Some(format!("Try using valid types for the `{op}` operator")),
                     ctx,
                 })
@@ -1882,7 +2030,7 @@ impl<'compiler> ConstEval<'compiler> {
                     let (lhs, rhs) = Literal::try_cast(lhs.lit, rhs.lit).map_err(|t| ParseErr {
                         ty: t,
                         hint: Some("Try using types that can be implicitly cast".to_string()),
-                        ctx: ctx.clone()
+                        ctx: ctx.clone(),
                     })?;
                     lhs == rhs
                 } else {
@@ -1971,16 +2119,16 @@ impl<'compiler> ConstEval<'compiler> {
 
             // TODO: legit jiust rewrite altoegther
             Operator::Merge => {
-                if let Literal::TupleLit {
-                    mut items, ty
-                } = lhs.lit {
+                if let Literal::TupleLit { mut items, ty } = lhs.lit {
                     let Type::Tuple(mut t) = *ty else {
                         critical_error!();
                     };
 
                     if let Literal::TupleLit {
-                        items: items2, ty: ty2
-                    } = rhs.lit {
+                        items: items2,
+                        ty: ty2,
+                    } = rhs.lit
+                    {
                         let Type::Tuple(t2) = *ty2 else {
                             critical_error!();
                         };
@@ -2019,9 +2167,7 @@ impl<'compiler> ConstEval<'compiler> {
                             ty: Some(ty),
                         })
                     }
-                } else if let Literal::TupleLit {
-                    mut items, ty
-                } = rhs.lit {
+                } else if let Literal::TupleLit { mut items, ty } = rhs.lit {
                     let Type::Tuple(mut t) = *ty else {
                         critical_error!();
                     };
@@ -2204,7 +2350,6 @@ impl<'compiler> ConstEval<'compiler> {
         }
     }
 
-
     fn apply_un_op(&mut self, lhs: LitExpr, op: Operator, ctx: TokCtx) -> parser::Result<LitExpr> {
         macro_rules! unary_op {
             (
@@ -2272,7 +2417,7 @@ impl<'compiler> ConstEval<'compiler> {
                     lit_tkn: TokCtx::merge(ctx, lhs.lit_tkn),
                 })
             }
-            op => unreachable!("parser generated unary expr with illegal operator '{}'", op)
+            op => unreachable!("parser generated unary expr with illegal operator '{}'", op),
         }
     }
 }
@@ -2281,7 +2426,6 @@ impl Literal {
     // WARNING GASP ALARM: unchecked cuz checks yield errors which need more context
     #[allow(trivial_casts, clippy::unnecessary_cast)]
     pub fn cast_unchecked(self, target: PrimitiveType) -> Literal {
-
         macro_rules! cast_d0 {
             ($v:ident, $(($ty:ident, $ty2:ident => $target:ty)),*$(;$bty:ident)?) => {
                 match target {
@@ -2315,31 +2459,65 @@ impl Literal {
                 match target {
                     PrimitiveType::$ty1 => Literal::$ty1($v.map(|a| a.map(|b| b as f32))),
                     PrimitiveType::$ty2 => Literal::$ty2($v.map(|a| a.map(|b| b as f64))),
-                    _ => unreachable!()
+                    _ => unreachable!(),
                 }
             };
         }
 
         match self {
-            Literal::BoolLit(v) => cast_d0!(v, (Int, IntLit => i32), (UInt, UIntLit => u32), (Bool, BoolLit => bool)),
-            Literal::IntLit(v) => cast_d0!(v, (Int, IntLit => i32), (UInt, UIntLit => u32), (F32, FloatLit => f32), (F64, DoubleLit => f64); Bool),
-            Literal::UIntLit(v) => cast_d0!(v, (Int, IntLit => i32), (UInt, UIntLit => u32), (F32, FloatLit => f32), (F64, DoubleLit => f64); Bool),
-            Literal::FloatLit(v) => cast_d0!(v, (Int, IntLit => i32), (UInt, UIntLit => u32), (F32, FloatLit => f32), (F64, DoubleLit => f64)),
-            Literal::DoubleLit(v) => cast_d0!(v, (Int, IntLit => i32), (UInt, UIntLit => u32), (F32, FloatLit => f32), (F64, DoubleLit => f64)),
+            Literal::BoolLit(v) => {
+                cast_d0!(v, (Int, IntLit => i32), (UInt, UIntLit => u32), (Bool, BoolLit => bool))
+            }
+            Literal::IntLit(v) => {
+                cast_d0!(v, (Int, IntLit => i32), (UInt, UIntLit => u32), (F32, FloatLit => f32), (F64, DoubleLit => f64); Bool)
+            }
+            Literal::UIntLit(v) => {
+                cast_d0!(v, (Int, IntLit => i32), (UInt, UIntLit => u32), (F32, FloatLit => f32), (F64, DoubleLit => f64); Bool)
+            }
+            Literal::FloatLit(v) => {
+                cast_d0!(v, (Int, IntLit => i32), (UInt, UIntLit => u32), (F32, FloatLit => f32), (F64, DoubleLit => f64))
+            }
+            Literal::DoubleLit(v) => {
+                cast_d0!(v, (Int, IntLit => i32), (UInt, UIntLit => u32), (F32, FloatLit => f32), (F64, DoubleLit => f64))
+            }
 
-            Literal::Vec2(v) => cast_d1!(v, (Vec2 => f32), (DVec2 => f64), (IVec2 => i32), (UVec2 => u32)),
-            Literal::Vec3(v) => cast_d1!(v, (Vec3 => f32), (DVec3 => f64), (IVec3 => i32), (UVec3 => u32)),
-            Literal::Vec4(v) => cast_d1!(v, (Vec4 => f32), (DVec4 => f64), (IVec4 => i32), (UVec4 => u32)),
-            Literal::DVec2(v) => cast_d1!(v, (Vec2 => f32), (DVec2 => f64), (IVec2 => i32), (UVec2 => u32)),
-            Literal::DVec3(v) => cast_d1!(v, (Vec3 => f32), (DVec3 => f64), (IVec3 => i32), (UVec3 => u32)),
-            Literal::DVec4(v) => cast_d1!(v, (Vec4 => f32), (DVec4 => f64), (IVec4 => i32), (UVec4 => u32)),
+            Literal::Vec2(v) => {
+                cast_d1!(v, (Vec2 => f32), (DVec2 => f64), (IVec2 => i32), (UVec2 => u32))
+            }
+            Literal::Vec3(v) => {
+                cast_d1!(v, (Vec3 => f32), (DVec3 => f64), (IVec3 => i32), (UVec3 => u32))
+            }
+            Literal::Vec4(v) => {
+                cast_d1!(v, (Vec4 => f32), (DVec4 => f64), (IVec4 => i32), (UVec4 => u32))
+            }
+            Literal::DVec2(v) => {
+                cast_d1!(v, (Vec2 => f32), (DVec2 => f64), (IVec2 => i32), (UVec2 => u32))
+            }
+            Literal::DVec3(v) => {
+                cast_d1!(v, (Vec3 => f32), (DVec3 => f64), (IVec3 => i32), (UVec3 => u32))
+            }
+            Literal::DVec4(v) => {
+                cast_d1!(v, (Vec4 => f32), (DVec4 => f64), (IVec4 => i32), (UVec4 => u32))
+            }
 
-            Literal::IVec2(v) => cast_d1!(v, (Vec2 => f32), (DVec2 => f64), (IVec2 => i32), (UVec2 => u32); BVec2),
-            Literal::IVec3(v) => cast_d1!(v, (Vec3 => f32), (DVec3 => f64), (IVec3 => i32), (UVec3 => u32); BVec3),
-            Literal::IVec4(v) => cast_d1!(v, (Vec4 => f32), (DVec4 => f64), (IVec4 => i32), (UVec4 => u32); BVec4),
-            Literal::UVec2(v) => cast_d1!(v, (Vec2 => f32), (DVec2 => f64), (IVec2 => i32), (UVec2 => u32); BVec2),
-            Literal::UVec3(v) => cast_d1!(v, (Vec3 => f32), (DVec3 => f64), (IVec3 => i32), (UVec3 => u32); BVec3),
-            Literal::UVec4(v) => cast_d1!(v, (Vec4 => f32), (DVec4 => f64), (IVec4 => i32), (UVec4 => u32); BVec4),
+            Literal::IVec2(v) => {
+                cast_d1!(v, (Vec2 => f32), (DVec2 => f64), (IVec2 => i32), (UVec2 => u32); BVec2)
+            }
+            Literal::IVec3(v) => {
+                cast_d1!(v, (Vec3 => f32), (DVec3 => f64), (IVec3 => i32), (UVec3 => u32); BVec3)
+            }
+            Literal::IVec4(v) => {
+                cast_d1!(v, (Vec4 => f32), (DVec4 => f64), (IVec4 => i32), (UVec4 => u32); BVec4)
+            }
+            Literal::UVec2(v) => {
+                cast_d1!(v, (Vec2 => f32), (DVec2 => f64), (IVec2 => i32), (UVec2 => u32); BVec2)
+            }
+            Literal::UVec3(v) => {
+                cast_d1!(v, (Vec3 => f32), (DVec3 => f64), (IVec3 => i32), (UVec3 => u32); BVec3)
+            }
+            Literal::UVec4(v) => {
+                cast_d1!(v, (Vec4 => f32), (DVec4 => f64), (IVec4 => i32), (UVec4 => u32); BVec4)
+            }
             Literal::BVec2(v) => cast_d1!(v, (IVec2 => i32), (UVec2 => u32), (BVec2 => bool)),
             Literal::BVec3(v) => cast_d1!(v, (IVec3 => i32), (UVec3 => u32), (BVec3 => bool)),
             Literal::BVec4(v) => cast_d1!(v, (IVec4 => i32), (UVec4 => u32), (BVec4 => bool)),
@@ -2363,7 +2541,7 @@ impl Literal {
             Literal::DMat4x2(v) => cast_d2!(v, Mat4x2, DMat4x2),
             Literal::DMat4x3(v) => cast_d2!(v, Mat4x3, DMat4x3),
 
-            _ => unreachable!()
+            _ => unreachable!(),
         }
     }
 }
@@ -2377,7 +2555,9 @@ fn extract_const(value: Expr, token: TokCtx) -> parser::Result<LitExpr> {
         Err(ParseErr {
             ty: ParseErrType::ConstantNotAConstant,
             ctx: token,
-            hint: Some(format!("try replacing the initialization expression with a literal like `{example}`")),
+            hint: Some(format!(
+                "try replacing the initialization expression with a literal like `{example}`"
+            )),
         })
     }
 }

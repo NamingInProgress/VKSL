@@ -1,18 +1,32 @@
-use crate::{critical_error, parser};
+use crate::parser::err::{ParseErr, ParseErrType};
 use crate::parser::mods::ResMods;
-use crate::scope::ast::expr::{AccessExpr, AccessFnCallExpr, ArrayExpr, AsExpr, AssignExpr, BinExpr, BlockExpr, BuiltinFnCallExpr, ConstructExpr, ConstructorExpr, Expr, FieldInit, FnCallExpr, IfExpr, IndexExpr, LitExpr, NonuniformExpr, PostFixExpr, PreFixExpr, TernaryExpr, ThisExpr, TupleAccessExpr, TupleExpr, UnaryExpr, VarExpr};
-use crate::scope::ast::stmt::{BlockStmt, BreakStmt, CompoundStmt, ConstDeclStmt, ContinueStmt, ExprStmt, ForStmt, IfStmt, InputStmt, MethodDeclStmt, OutputStmt, ProvideStmt, PushConstantsStmt, ReturnStmt, SemiStmt, Stmt, StructStmt, UniformStmt, VarDeclStmt, WhileStmt, YieldStmt};
-use crate::scope::ast::ty::{ArrayType, BuiltinRef, PrimitiveRef, StructDef, StructRef, TupleDef, Type};
+use crate::scope::ast::expr::{
+    AccessExpr, AccessFnCallExpr, ArrayExpr, AsExpr, AssignExpr, BinExpr, BlockExpr,
+    BuiltinFnCallExpr, ConstructExpr, ConstructorExpr, Expr, FieldInit, FnCallExpr, IfExpr,
+    IndexExpr, LitExpr, NonuniformExpr, PostFixExpr, PreFixExpr, TernaryExpr, ThisExpr,
+    TupleAccessExpr, TupleExpr, UnaryExpr, VarExpr,
+};
+use crate::scope::ast::stmt::{
+    BlockStmt, BreakStmt, CompoundStmt, ConstDeclStmt, ContinueStmt, ExprStmt, ForStmt, IfStmt,
+    InputStmt, MethodDeclStmt, OutputStmt, ProvideStmt, PushConstantsStmt, ReturnStmt, SemiStmt,
+    Stmt, StructStmt, UniformStmt, VarDeclStmt, WhileStmt, YieldStmt,
+};
+use crate::scope::ast::ty::{
+    ArrayType, BuiltinRef, PrimitiveRef, StructDef, StructRef, TupleDef, Type,
+};
 use crate::scope::ast::{Ast, Ident};
-use crate::scope::{FieldSym, FnParamSym, FnSym, SharedScope, StructSym, Symbol, SymbolId, SymbolSpecies, UniformSym, VarSym, COUNTER_ID};
-use std::collections::hash_map::Entry;
-use std::collections::HashMap;
-use std::rc::Rc;
-use std::str::FromStr;
+use crate::scope::builtins::BuiltinFn;
+use crate::scope::{
+    COUNTER_ID, FieldSym, FnParamSym, FnSym, SharedScope, StructSym, Symbol, SymbolId,
+    SymbolSpecies, UniformSym, VarSym,
+};
+use crate::{critical_error, parser};
 use mvutils::enum_val_ref;
 use mvutils::unsafe_utils::DangerousCell;
-use crate::parser::err::{ParseErr, ParseErrType};
-use crate::scope::builtins::BuiltinFn;
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::rc::Rc;
+use std::str::FromStr;
 
 pub type Result<T> = parser::Result<T>;
 pub type NoResult = parser::Result<()>;
@@ -32,27 +46,37 @@ pub fn conv_ast(ast: parser::ast::Ast, global_scope: SharedScope) -> Result<Ast>
     Ok(new_ast)
 }
 
-fn make_var(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::VarDeclStmt) -> Result<SymbolId> {
-    make_symbol(ident, SymbolSpecies::Ident, current_scope, move |id| Ok(Symbol::Variable(VarSym {
-        id,
-        kw_tkn: stmt.kw_tkn,
-        name: Ident::convert(stmt.name, id),
-        colon_tkn: stmt.colon_tkn,
-        ty: conv_type_opt(stmt.ty, current_scope)?,
-        eq_tkn: stmt.eq_tkn,
-        init: conv_expr_opt(stmt.init, current_scope)?,
-        mods: ResMods::empty(),
-        semi_tkn: stmt.semi_tkn,
-        cnst: stmt.cnst,
-        is_currently_being_visited: false,
-        constant: None,
+fn make_var(
+    ident: PIdent,
+    current_scope: &SharedScope,
+    stmt: parser::ast::VarDeclStmt,
+) -> Result<SymbolId> {
+    make_symbol(ident, SymbolSpecies::Ident, current_scope, move |id| {
+        Ok(Symbol::Variable(VarSym {
+            id,
+            kw_tkn: stmt.kw_tkn,
+            name: Ident::convert(stmt.name, id),
+            colon_tkn: stmt.colon_tkn,
+            ty: conv_type_opt(stmt.ty, current_scope)?,
+            eq_tkn: stmt.eq_tkn,
+            init: conv_expr_opt(stmt.init, current_scope)?,
+            mods: ResMods::empty(),
+            semi_tkn: stmt.semi_tkn,
+            cnst: stmt.cnst,
+            is_currently_being_visited: false,
+            constant: None,
 
-        scope: current_scope.clone(),
-        initialized: false,
-    })))
+            scope: current_scope.clone(),
+            initialized: false,
+        }))
+    })
 }
 
-fn make_const(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast::VarDeclStmt) -> Result<SymbolId> {
+fn make_const(
+    symbol: SymbolId,
+    current_scope: &SharedScope,
+    stmt: parser::ast::VarDeclStmt,
+) -> Result<SymbolId> {
     let data = Symbol::Variable(VarSym {
         id: symbol,
         kw_tkn: stmt.kw_tkn,
@@ -77,8 +101,14 @@ fn make_const(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast::
     Ok(symbol)
 }
 
-pub fn make_fn(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast::MethodDeclStmt) -> Result<(SharedScope, Stmt)> {
-    let Some(fn_scope) = stmt.fut_scope else { critical_error!() };
+pub fn make_fn(
+    symbol: SymbolId,
+    current_scope: &SharedScope,
+    stmt: parser::ast::MethodDeclStmt,
+) -> Result<(SharedScope, Stmt)> {
+    let Some(fn_scope) = stmt.fut_scope else {
+        critical_error!()
+    };
 
     let mut params = vec![];
     for p in stmt.params {
@@ -121,137 +151,183 @@ pub fn make_fn(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast:
     Ok((fn_scope, block))
 }
 
-fn make_input(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::InputStmt) -> Result<SymbolId> {
-    make_symbol(ident, SymbolSpecies::Ident, current_scope, move |id| Ok(Symbol::Input(VarSym {
-        id,
-        kw_tkn: stmt.input_tkn,
-        name: Ident::convert(stmt.name, id),
-        colon_tkn: Some(stmt.colon_tkn),
-        ty: Some(conv_type(stmt.ty, current_scope)?),
-        eq_tkn: None,
-        init: None,
-        mods: stmt.mods,
-        semi_tkn: stmt.semi_tkn,
-        cnst: false,
-        is_currently_being_visited: false,
-        constant: None,
+fn make_input(
+    ident: PIdent,
+    current_scope: &SharedScope,
+    stmt: parser::ast::InputStmt,
+) -> Result<SymbolId> {
+    make_symbol(ident, SymbolSpecies::Ident, current_scope, move |id| {
+        Ok(Symbol::Input(VarSym {
+            id,
+            kw_tkn: stmt.input_tkn,
+            name: Ident::convert(stmt.name, id),
+            colon_tkn: Some(stmt.colon_tkn),
+            ty: Some(conv_type(stmt.ty, current_scope)?),
+            eq_tkn: None,
+            init: None,
+            mods: stmt.mods,
+            semi_tkn: stmt.semi_tkn,
+            cnst: false,
+            is_currently_being_visited: false,
+            constant: None,
 
-        scope: current_scope.clone(),
-        initialized: true,
-    })))
+            scope: current_scope.clone(),
+            initialized: true,
+        }))
+    })
 }
 
-fn make_output(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::OutputStmt) -> Result<SymbolId> {
-    make_symbol(ident, SymbolSpecies::Ident, current_scope, move |id| Ok(Symbol::Output(VarSym {
-        id,
-        kw_tkn: stmt.output_tkn,
-        name: Ident::convert(stmt.name, id),
-        colon_tkn: Some(stmt.colon_tkn),
-        ty: Some(conv_type(stmt.ty, current_scope)?),
-        eq_tkn: None,
-        init: None,
-        mods: ResMods::empty(),
-        semi_tkn: stmt.semi_tkn,
-        cnst: false,
-        is_currently_being_visited: false,
-        constant: None,
+fn make_output(
+    ident: PIdent,
+    current_scope: &SharedScope,
+    stmt: parser::ast::OutputStmt,
+) -> Result<SymbolId> {
+    make_symbol(ident, SymbolSpecies::Ident, current_scope, move |id| {
+        Ok(Symbol::Output(VarSym {
+            id,
+            kw_tkn: stmt.output_tkn,
+            name: Ident::convert(stmt.name, id),
+            colon_tkn: Some(stmt.colon_tkn),
+            ty: Some(conv_type(stmt.ty, current_scope)?),
+            eq_tkn: None,
+            init: None,
+            mods: ResMods::empty(),
+            semi_tkn: stmt.semi_tkn,
+            cnst: false,
+            is_currently_being_visited: false,
+            constant: None,
 
-        scope: current_scope.clone(),
-        initialized: true,
-    })))
+            scope: current_scope.clone(),
+            initialized: true,
+        }))
+    })
 }
 
-fn make_provide(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::ProvideStmt) -> Result<SymbolId> {
-    make_symbol(ident, SymbolSpecies::Ident, current_scope, move |id| Ok(Symbol::Provide(VarSym {
-        id,
-        kw_tkn: stmt.provide_tkn,
-        name: Ident::convert(stmt.name, id),
-        colon_tkn: Some(stmt.colon_tkn),
-        ty: Some(conv_type(stmt.ty, current_scope)?),
-        eq_tkn: None,
-        init: None,
-        mods: stmt.mods,
-        semi_tkn: stmt.semi_tkn,
-        cnst: false,
-        is_currently_being_visited: false,
-        constant: None,
+fn make_provide(
+    ident: PIdent,
+    current_scope: &SharedScope,
+    stmt: parser::ast::ProvideStmt,
+) -> Result<SymbolId> {
+    make_symbol(ident, SymbolSpecies::Ident, current_scope, move |id| {
+        Ok(Symbol::Provide(VarSym {
+            id,
+            kw_tkn: stmt.provide_tkn,
+            name: Ident::convert(stmt.name, id),
+            colon_tkn: Some(stmt.colon_tkn),
+            ty: Some(conv_type(stmt.ty, current_scope)?),
+            eq_tkn: None,
+            init: None,
+            mods: stmt.mods,
+            semi_tkn: stmt.semi_tkn,
+            cnst: false,
+            is_currently_being_visited: false,
+            constant: None,
 
-        scope: current_scope.clone(),
-        initialized: true,
-    })))
+            scope: current_scope.clone(),
+            initialized: true,
+        }))
+    })
 }
 
-fn make_push_const(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::PushConstantsStmt) -> Result<SymbolId> {
-    make_symbol(ident, SymbolSpecies::Ident, current_scope, move |id| Ok(Symbol::PushConstant(VarSym {
-        id,
-        kw_tkn: stmt.pc_tkn,
-        name: Ident::convert(stmt.name, id),
-        colon_tkn: Some(stmt.colon_tkn),
-        ty: Some(conv_type(stmt.ty, current_scope)?),
-        eq_tkn: None,
-        init: None,
-        mods: ResMods::empty(),
-        semi_tkn: stmt.semi_tkn,
-        cnst: false,
-        is_currently_being_visited: false,
-        constant: None,
+fn make_push_const(
+    ident: PIdent,
+    current_scope: &SharedScope,
+    stmt: parser::ast::PushConstantsStmt,
+) -> Result<SymbolId> {
+    make_symbol(ident, SymbolSpecies::Ident, current_scope, move |id| {
+        Ok(Symbol::PushConstant(VarSym {
+            id,
+            kw_tkn: stmt.pc_tkn,
+            name: Ident::convert(stmt.name, id),
+            colon_tkn: Some(stmt.colon_tkn),
+            ty: Some(conv_type(stmt.ty, current_scope)?),
+            eq_tkn: None,
+            init: None,
+            mods: ResMods::empty(),
+            semi_tkn: stmt.semi_tkn,
+            cnst: false,
+            is_currently_being_visited: false,
+            constant: None,
 
-        scope: current_scope.clone(),
-        initialized: true,
-    })))
+            scope: current_scope.clone(),
+            initialized: true,
+        }))
+    })
 }
 
-fn make_uniform(ident: PIdent, current_scope: &SharedScope, stmt: parser::ast::UniformStmt) -> Result<SymbolId> {
-    make_symbol(ident, SymbolSpecies::Ident, current_scope, move |id| Ok(Symbol::Uniform(UniformSym {
-        uniform_tkn: stmt.uniform_tkn,
-        name: Ident::convert(stmt.name, id),
-        ty: conv_type(stmt.ty, current_scope)?,
-        set_tkn: stmt.set_tkn,
-        set_eq_tkn: stmt.set_eq_tkn,
-        set_lit_tkn: stmt.set_lit_tkn,
-        set: stmt.set,
-        binding_tkn: stmt.binding_tkn,
-        binding_eq_tkn: stmt.binding_eq_tkn,
-        binding_lit_tkn: stmt.binding_lit_tkn,
-        binding: stmt.binding,
-        mods: stmt.mods,
-        uniform_type: stmt.uniform_type,
-        semi_tkn: stmt.semi_tkn,
-    })))
+fn make_uniform(
+    ident: PIdent,
+    current_scope: &SharedScope,
+    stmt: parser::ast::UniformStmt,
+) -> Result<SymbolId> {
+    make_symbol(ident, SymbolSpecies::Ident, current_scope, move |id| {
+        Ok(Symbol::Uniform(UniformSym {
+            uniform_tkn: stmt.uniform_tkn,
+            name: Ident::convert(stmt.name, id),
+            ty: conv_type(stmt.ty, current_scope)?,
+            set_tkn: stmt.set_tkn,
+            set_eq_tkn: stmt.set_eq_tkn,
+            set_lit_tkn: stmt.set_lit_tkn,
+            set: stmt.set,
+            binding_tkn: stmt.binding_tkn,
+            binding_eq_tkn: stmt.binding_eq_tkn,
+            binding_lit_tkn: stmt.binding_lit_tkn,
+            binding: stmt.binding,
+            mods: stmt.mods,
+            uniform_type: stmt.uniform_type,
+            semi_tkn: stmt.semi_tkn,
+        }))
+    })
 }
 
-fn make_struct(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast::StructStmt) -> Result<(SharedScope, Vec<MethodDeclStmt>)> {
-    let Some(struct_scope) = stmt.fut_scope else { critical_error!() };
+fn make_struct(
+    symbol: SymbolId,
+    current_scope: &SharedScope,
+    stmt: parser::ast::StructStmt,
+) -> Result<(SharedScope, Vec<MethodDeclStmt>)> {
+    let Some(struct_scope) = stmt.fut_scope else {
+        critical_error!()
+    };
 
-    let mut fields =  vec![];
+    let mut fields = vec![];
     for field in stmt.fields {
         let name = field.name.val.clone();
-        let f_id = make_symbol(field.name.clone(), SymbolSpecies::Ident, &struct_scope, |id| Ok(Symbol::Field(FieldSym {
-            name: Ident::convert(field.name, id),
-            colon_tkn: field.colon_tkn,
-            ty: conv_type(field.ty, &current_scope)?,
-            semi_tkn: field.semi_tkn,
-        })))?;
+        let f_id = make_symbol(
+            field.name.clone(),
+            SymbolSpecies::Ident,
+            &struct_scope,
+            |id| {
+                Ok(Symbol::Field(FieldSym {
+                    name: Ident::convert(field.name, id),
+                    colon_tkn: field.colon_tkn,
+                    ty: conv_type(field.ty, &current_scope)?,
+                    semi_tkn: field.semi_tkn,
+                }))
+            },
+        )?;
         fields.push(f_id);
     }
 
     let mut methods = vec![];
     let mut method_decls = vec![];
     for method in stmt.methods {
-        let Some(fn_scope) = method.fut_scope else { critical_error!() };
+        let Some(fn_scope) = method.fut_scope else {
+            critical_error!()
+        };
 
         let r_struct_scope = &struct_scope;
         let mut params = vec![];
         for p in method.params {
-            let param_id = make_symbol(p.name.clone(), SymbolSpecies::Ident, &fn_scope, move |id| {
-                Ok(Symbol::FnParam(FnParamSym {
-                    id,
-                    name: Ident::convert(p.name, id),
-                    colon_tkn: p.colon_tkn,
-                    ty: conv_type(p.ty, r_struct_scope)?,
-                    comma_tkn: p.comma_tkn,
-                }))
-            })?;
+            let param_id =
+                make_symbol(p.name.clone(), SymbolSpecies::Ident, &fn_scope, move |id| {
+                    Ok(Symbol::FnParam(FnParamSym {
+                        id,
+                        name: Ident::convert(p.name, id),
+                        colon_tkn: p.colon_tkn,
+                        ty: conv_type(p.ty, r_struct_scope)?,
+                        comma_tkn: p.comma_tkn,
+                    }))
+                })?;
 
             params.push(param_id);
         }
@@ -263,18 +339,25 @@ fn make_struct(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast:
 
         let fn_tkn = method.fn_tkn.clone();
 
-        let symbol = make_symbol(method.name.clone(), SymbolSpecies::Fn, &struct_scope, |id| Ok(Symbol::Function(FnSym {
-            id,
-            fn_tkn: method.fn_tkn,
-            name: Ident::convert(method.name, id),
-            l_paren: method.l_paren,
-            params,
-            r_paren: method.r_paren,
-            arrow_tkn: method.arrow_tkn,
-            return_type,
-            on_struct: true,
-            scope: fn_scope.clone(),
-        })))?;
+        let symbol = make_symbol(
+            method.name.clone(),
+            SymbolSpecies::Fn,
+            &struct_scope,
+            |id| {
+                Ok(Symbol::Function(FnSym {
+                    id,
+                    fn_tkn: method.fn_tkn,
+                    name: Ident::convert(method.name, id),
+                    l_paren: method.l_paren,
+                    params,
+                    r_paren: method.r_paren,
+                    arrow_tkn: method.arrow_tkn,
+                    return_type,
+                    on_struct: true,
+                    scope: fn_scope.clone(),
+                }))
+            },
+        )?;
 
         methods.push(symbol);
         method_decls.push(MethodDeclStmt {
@@ -309,7 +392,12 @@ fn make_struct(symbol: SymbolId, current_scope: &SharedScope, stmt: parser::ast:
     Ok((struct_scope, method_decls))
 }
 
-pub(crate) fn make_symbol<F: FnOnce(SymbolId) -> Result<Symbol>>(ident: PIdent, species: SymbolSpecies, current_scope: &SharedScope, generator: F) -> Result<SymbolId> {
+pub(crate) fn make_symbol<F: FnOnce(SymbolId) -> Result<Symbol>>(
+    ident: PIdent,
+    species: SymbolSpecies,
+    current_scope: &SharedScope,
+    generator: F,
+) -> Result<SymbolId> {
     let name = ident.val;
     let symbol_id = mvutils::utils::next_id(COUNTER_ID);
     let symbol = generator(symbol_id)?;
@@ -351,7 +439,10 @@ pub fn conv_stmt_opt(expr: Option<PStmt>, current_scope: &SharedScope) -> Result
     }
 }
 
-pub fn conv_stmt_opt_box(expr: Option<Box<PStmt>>, current_scope: &SharedScope) -> Result<Option<Box<Stmt>>> {
+pub fn conv_stmt_opt_box(
+    expr: Option<Box<PStmt>>,
+    current_scope: &SharedScope,
+) -> Result<Option<Box<Stmt>>> {
     if let Some(stmt) = expr {
         let b = conv_stmt(*stmt, current_scope)?;
         Ok(Some(Box::new(b)))
@@ -376,24 +467,29 @@ pub fn conv_stmt(stmt: PStmt, current_scope: &SharedScope) -> Result<Stmt> {
             })
         }
         PStmt::For(s) => {
-            let for_scope = s.fut_scope.expect("first pass must have already added all scopes");
+            let for_scope = s
+                .fut_scope
+                .expect("first pass must have already added all scopes");
             let block = conv_stmt(*s.block, &for_scope)?;
 
-            Stmt::For(ForStmt {
-                for_tkn: s.for_tkn,
-                l_paren: s.l_paren,
-                start_cond: conv_expr_opt(s.start_cond, &for_scope)?,
-                semi1_tkn: s.semi1_tkn,
-                cond: conv_expr_opt(s.cond, &for_scope)?,
-                semi2_tkn: s.semi2_tkn,
-                after_run: conv_expr_opt(s.after_run, &for_scope)?,
-                r_paren: s.r_paren,
-                block: Box::new(block),
-                scope: for_scope,
-            }.into())
+            Stmt::For(
+                ForStmt {
+                    for_tkn: s.for_tkn,
+                    l_paren: s.l_paren,
+                    start_cond: conv_expr_opt(s.start_cond, &for_scope)?,
+                    semi1_tkn: s.semi1_tkn,
+                    cond: conv_expr_opt(s.cond, &for_scope)?,
+                    semi2_tkn: s.semi2_tkn,
+                    after_run: conv_expr_opt(s.after_run, &for_scope)?,
+                    r_paren: s.r_paren,
+                    block: Box::new(block),
+                    scope: for_scope,
+                }
+                .into(),
+            )
         }
         PStmt::While(s) => {
-            let cond =  conv_expr(s.cond, current_scope)?;
+            let cond = conv_expr(s.cond, current_scope)?;
             let block = conv_stmt(*s.block, current_scope)?;
 
             Stmt::While(WhileStmt {
@@ -405,7 +501,9 @@ pub fn conv_stmt(stmt: PStmt, current_scope: &SharedScope) -> Result<Stmt> {
             })
         }
         PStmt::MethodDecl(mut s) => {
-            let Some(symbol) = s.symbol_id else { critical_error!() };
+            let Some(symbol) = s.symbol_id else {
+                critical_error!()
+            };
             let pure = s.pure.take();
             let fn_tkn = s.fn_tkn.clone();
             let (scope, block) = make_fn(symbol, current_scope, s)?;
@@ -419,7 +517,9 @@ pub fn conv_stmt(stmt: PStmt, current_scope: &SharedScope) -> Result<Stmt> {
         }
         PStmt::VarDecl(s) => {
             if s.cnst {
-                let Some(symbol) = s.symbol_id else { critical_error!() };
+                let Some(symbol) = s.symbol_id else {
+                    critical_error!()
+                };
                 let let_tkn = s.kw_tkn.clone();
                 let semi_tkn = s.semi_tkn.clone();
                 let symbol = make_const(symbol, current_scope, s)?;
@@ -439,32 +539,24 @@ pub fn conv_stmt(stmt: PStmt, current_scope: &SharedScope) -> Result<Stmt> {
                 })
             }
         }
-        PStmt::Return(s) => {
-            Stmt::Return(ReturnStmt {
-                return_tkn: s.return_tkn,
-                expr: conv_expr_opt(s.expr, current_scope)?,
-                semi_tkn: s.semi_tkn,
-            })
-        }
-        PStmt::Yield(s) => {
-            Stmt::Yield(YieldStmt {
-                yield_tkn: s.yield_tkn,
-                expr: conv_expr(s.expr, current_scope)?,
-                semi_tkn: s.semi_tkn,
-            })
-        }
-        PStmt::Break(s) => {
-            Stmt::Break(BreakStmt {
-                break_tkn: s.break_tkn,
-                semi_tkn: s.semi_tkn,
-            })
-        }
-        PStmt::Continue(s) => {
-            Stmt::Continue(ContinueStmt {
-                semi_tkn: s.semi_tkn,
-                continue_tkn: s.continue_tkn,
-            })
-        }
+        PStmt::Return(s) => Stmt::Return(ReturnStmt {
+            return_tkn: s.return_tkn,
+            expr: conv_expr_opt(s.expr, current_scope)?,
+            semi_tkn: s.semi_tkn,
+        }),
+        PStmt::Yield(s) => Stmt::Yield(YieldStmt {
+            yield_tkn: s.yield_tkn,
+            expr: conv_expr(s.expr, current_scope)?,
+            semi_tkn: s.semi_tkn,
+        }),
+        PStmt::Break(s) => Stmt::Break(BreakStmt {
+            break_tkn: s.break_tkn,
+            semi_tkn: s.semi_tkn,
+        }),
+        PStmt::Continue(s) => Stmt::Continue(ContinueStmt {
+            semi_tkn: s.semi_tkn,
+            continue_tkn: s.continue_tkn,
+        }),
         PStmt::Input(s) => {
             let input_tkn = s.input_tkn.clone();
             let semi_tkn = s.semi_tkn.clone();
@@ -516,7 +608,9 @@ pub fn conv_stmt(stmt: PStmt, current_scope: &SharedScope) -> Result<Stmt> {
             })
         }
         PStmt::Struct(s) => {
-            let symbol = s.symbol_id.expect("first pass must have already added all struct symbol ids");
+            let symbol = s
+                .symbol_id
+                .expect("first pass must have already added all struct symbol ids");
             let struct_tkn = s.struct_tkn.clone();
             let close_tkn = s.brace2_tkn.clone();
             let (scope, methods) = make_struct(symbol, current_scope, s)?;
@@ -529,7 +623,9 @@ pub fn conv_stmt(stmt: PStmt, current_scope: &SharedScope) -> Result<Stmt> {
             })
         }
         PStmt::Block(s) => {
-            let new_scope = s.fut_scope.expect("first pass must have already added all scopes");
+            let new_scope = s
+                .fut_scope
+                .expect("first pass must have already added all scopes");
             let mut stmts = vec![];
             for stmt in s.stmts {
                 stmts.push(conv_stmt(stmt, &new_scope)?);
@@ -548,28 +644,25 @@ pub fn conv_stmt(stmt: PStmt, current_scope: &SharedScope) -> Result<Stmt> {
                 let c = conv_stmt(s, current_scope)?;
                 out.push(c);
             }
-            Stmt::Compound(CompoundStmt {
-                components: out,
-            })
+            Stmt::Compound(CompoundStmt { components: out })
         }
-        PStmt::Expr(s) => {
-            Stmt::Expr(ExprStmt {
-                expr: conv_expr(s.expr, current_scope)?,
-                semi_tkn: s.semi_tkn,
-            })
-        }
-        PStmt::Semi(s) => {
-            Stmt::Semi(SemiStmt {
-                semi_tkn: s.semi_tkn,
-            })
-        }
+        PStmt::Expr(s) => Stmt::Expr(ExprStmt {
+            expr: conv_expr(s.expr, current_scope)?,
+            semi_tkn: s.semi_tkn,
+        }),
+        PStmt::Semi(s) => Stmt::Semi(SemiStmt {
+            semi_tkn: s.semi_tkn,
+        }),
         PStmt::Include(_) | PStmt::Extension(_) => critical_error!(),
     };
 
     Ok(c)
 }
 
-pub fn conv_expr_opt_box(expr: Option<Box<PExpr>>, current_scope: &SharedScope) -> Result<Option<Box<Expr>>> {
+pub fn conv_expr_opt_box(
+    expr: Option<Box<PExpr>>,
+    current_scope: &SharedScope,
+) -> Result<Option<Box<Expr>>> {
     if let Some(expr) = expr {
         let b = conv_expr(*expr, current_scope)?;
         Ok(Some(Box::new(b)))
@@ -588,23 +681,19 @@ pub fn conv_expr_opt(expr: Option<PExpr>, current_scope: &SharedScope) -> Result
 
 pub fn conv_expr(expr: PExpr, current_scope: &SharedScope) -> Result<Expr> {
     Ok(match expr {
-        PExpr::Unary(e) => {
-            Expr::Unary(UnaryExpr {
-                op: e.op,
-                op_tkn: e.op_tkn,
-                expr: Box::new(conv_expr(*e.expr, current_scope)?),
-                ty: None,
-            })
-        }
-        PExpr::Binary(e) => {
-            Expr::Binary(BinExpr {
-                op: e.op,
-                op_tkn: e.op_tkn,
-                lhs: Box::new(conv_expr(*e.lhs, current_scope)?),
-                rhs: Box::new(conv_expr(*e.rhs, current_scope)?),
-                ty: None,
-            })
-        }
+        PExpr::Unary(e) => Expr::Unary(UnaryExpr {
+            op: e.op,
+            op_tkn: e.op_tkn,
+            expr: Box::new(conv_expr(*e.expr, current_scope)?),
+            ty: None,
+        }),
+        PExpr::Binary(e) => Expr::Binary(BinExpr {
+            op: e.op,
+            op_tkn: e.op_tkn,
+            lhs: Box::new(conv_expr(*e.lhs, current_scope)?),
+            rhs: Box::new(conv_expr(*e.rhs, current_scope)?),
+            ty: None,
+        }),
         PExpr::FnCall(e) => {
             let mut args = Vec::new();
             for (expr, tkn) in e.args {
@@ -624,13 +713,17 @@ pub fn conv_expr(expr: PExpr, current_scope: &SharedScope) -> Result<Expr> {
 
                 if ident.symbol == current_scope.borrow().access_id {
                     return Err(ParseErr {
-                        hint: Some(format!("`{}` is a builtin type, and may not be called as a function!", ident.val)),
+                        hint: Some(format!(
+                            "`{}` is a builtin type, and may not be called as a function!",
+                            ident.val
+                        )),
                         ty: ParseErrType::UnknownIdent(ident.val),
                         ctx: ident.tkn,
-                    })
+                    });
                 }
 
-                if current_scope.borrow().get_species(ident.symbol).unwrap() == SymbolSpecies::Type {
+                if current_scope.borrow().get_species(ident.symbol).unwrap() == SymbolSpecies::Type
+                {
                     Expr::Constructor(ConstructorExpr {
                         ident,
                         open_tkn: e.open_tkn,
@@ -649,63 +742,49 @@ pub fn conv_expr(expr: PExpr, current_scope: &SharedScope) -> Result<Expr> {
                 }
             }
         }
-        PExpr::Access(e) => {
-            Expr::Access(AccessExpr {
-                parent: Box::new(conv_expr(*e.parent, current_scope)?),
-                dot_tkn: e.dot_tkn,
-                child: resolve_access(e.child, current_scope),
-                ty: None,
-                parent_ty: None,
-            })
-        }
-        PExpr::Variable(e) => {
-            Expr::Variable(VarExpr {
-                ident: resolve_ident(e.ident, current_scope, SymbolSpecies::Ident)?,
-                ty: None,
-            })
-        }
-        PExpr::Literal(e) => {
-            Expr::Literal(LitExpr {
-                lit: e.lit.into(),
-                lit_tkn: e.lit_tkn,
-                ty: None,
-            })
-        }
-        PExpr::Index(e) => {
-            Expr::Index(IndexExpr {
-                array: Box::new(conv_expr(*e.array, current_scope)?),
-                open_tkn: e.open_tkn,
-                index: Box::new(conv_expr(*e.index, current_scope)?),
-                close_tkn: e.close_tkn,
-                ty: None,
-            })
-        }
-        PExpr::Ternary(e) => {
-            Expr::Ternary(TernaryExpr {
-                cond: Box::new(conv_expr(*e.cond, current_scope)?),
-                question_tkn: e.question_tkn,
-                yes: Box::new(conv_expr(*e.yes, current_scope)?),
-                colon_tkn: e.colon_tkn,
-                no: Box::new(conv_expr(*e.no, current_scope)?),
-                ty: None,
-            })
-        }
-        PExpr::PreFix(e) => {
-            Expr::PreFix(PreFixExpr {
-                op: e.op,
-                op_tkn: e.op_tkn,
-                expr: Box::new(conv_expr(*e.expr, current_scope)?),
-                ty: None,
-            })
-        }
-        PExpr::PostFix(e) => {
-            Expr::PostFix(PostFixExpr {
-                op: e.op,
-                op_tkn: e.op_tkn,
-                expr: Box::new(conv_expr(*e.expr, current_scope)?),
-                ty: None,
-            })
-        }
+        PExpr::Access(e) => Expr::Access(AccessExpr {
+            parent: Box::new(conv_expr(*e.parent, current_scope)?),
+            dot_tkn: e.dot_tkn,
+            child: resolve_access(e.child, current_scope),
+            ty: None,
+            parent_ty: None,
+        }),
+        PExpr::Variable(e) => Expr::Variable(VarExpr {
+            ident: resolve_ident(e.ident, current_scope, SymbolSpecies::Ident)?,
+            ty: None,
+        }),
+        PExpr::Literal(e) => Expr::Literal(LitExpr {
+            lit: e.lit.into(),
+            lit_tkn: e.lit_tkn,
+            ty: None,
+        }),
+        PExpr::Index(e) => Expr::Index(IndexExpr {
+            array: Box::new(conv_expr(*e.array, current_scope)?),
+            open_tkn: e.open_tkn,
+            index: Box::new(conv_expr(*e.index, current_scope)?),
+            close_tkn: e.close_tkn,
+            ty: None,
+        }),
+        PExpr::Ternary(e) => Expr::Ternary(TernaryExpr {
+            cond: Box::new(conv_expr(*e.cond, current_scope)?),
+            question_tkn: e.question_tkn,
+            yes: Box::new(conv_expr(*e.yes, current_scope)?),
+            colon_tkn: e.colon_tkn,
+            no: Box::new(conv_expr(*e.no, current_scope)?),
+            ty: None,
+        }),
+        PExpr::PreFix(e) => Expr::PreFix(PreFixExpr {
+            op: e.op,
+            op_tkn: e.op_tkn,
+            expr: Box::new(conv_expr(*e.expr, current_scope)?),
+            ty: None,
+        }),
+        PExpr::PostFix(e) => Expr::PostFix(PostFixExpr {
+            op: e.op,
+            op_tkn: e.op_tkn,
+            expr: Box::new(conv_expr(*e.expr, current_scope)?),
+            ty: None,
+        }),
         PExpr::Tuple(e) => {
             let mut args = Vec::new();
             for (arg, tkn) in e.args {
@@ -732,7 +811,9 @@ pub fn conv_expr(expr: PExpr, current_scope: &SharedScope) -> Result<Expr> {
             })
         }
         PExpr::Block(e) => {
-            let scope = e.fut_scope.expect("first pass must have already added all scopes");
+            let scope = e
+                .fut_scope
+                .expect("first pass must have already added all scopes");
 
             let mut stmts = vec![];
             for stmt in e.block {
@@ -748,29 +829,23 @@ pub fn conv_expr(expr: PExpr, current_scope: &SharedScope) -> Result<Expr> {
                 ty: None,
             })
         }
-        PExpr::Assign(e) => {
-            Expr::Assign(AssignExpr {
-                lhs: Box::new(conv_expr(*e.lhs, current_scope)?),
-                eq_tkn: e.eq_tkn,
-                rhs: Box::new(conv_expr(*e.rhs, current_scope)?),
-                ty: None,
-            })
-        }
-        PExpr::Nonuniform(e) => {
-            Expr::Nonuniform(NonuniformExpr {
-                nonuniform_tkn: e.nonuniform_tkn,
-                expr: Box::new(conv_expr(*e.expr, current_scope)?),
-                ty: None,
-            })
-        }
-        PExpr::TupleAccess(e) => {
-            Expr::TupleAccess(TupleAccessExpr {
-                tuple: Box::new(conv_expr(*e.tuple, current_scope)?),
-                component: e.component,
-                component_tkn: e.component_tkn,
-                ty: None,
-            })
-        }
+        PExpr::Assign(e) => Expr::Assign(AssignExpr {
+            lhs: Box::new(conv_expr(*e.lhs, current_scope)?),
+            eq_tkn: e.eq_tkn,
+            rhs: Box::new(conv_expr(*e.rhs, current_scope)?),
+            ty: None,
+        }),
+        PExpr::Nonuniform(e) => Expr::Nonuniform(NonuniformExpr {
+            nonuniform_tkn: e.nonuniform_tkn,
+            expr: Box::new(conv_expr(*e.expr, current_scope)?),
+            ty: None,
+        }),
+        PExpr::TupleAccess(e) => Expr::TupleAccess(TupleAccessExpr {
+            tuple: Box::new(conv_expr(*e.tuple, current_scope)?),
+            component: e.component,
+            component_tkn: e.component_tkn,
+            ty: None,
+        }),
         PExpr::AccessFnCall(e) => {
             let mut args = Vec::new();
             for (expr, tkn) in e.args {
@@ -786,19 +861,15 @@ pub fn conv_expr(expr: PExpr, current_scope: &SharedScope) -> Result<Expr> {
                 ty: None,
             })
         }
-        PExpr::This(e) => {
-            Expr::This(ThisExpr {
-                this_tkn: e.this_tkn,
-                ty: None
-            })
-        }
-        PExpr::As(s) => {
-            Expr::As(AsExpr {
-                expr: Box::new(conv_expr(*s.expr, current_scope)?),
-                as_tkn: s.as_tkn,
-                target_ty: conv_type(s.ty, current_scope)?
-            })
-        }
+        PExpr::This(e) => Expr::This(ThisExpr {
+            this_tkn: e.this_tkn,
+            ty: None,
+        }),
+        PExpr::As(s) => Expr::As(AsExpr {
+            expr: Box::new(conv_expr(*s.expr, current_scope)?),
+            as_tkn: s.as_tkn,
+            target_ty: conv_type(s.ty, current_scope)?,
+        }),
         PExpr::Construct(s) => {
             let guard = current_scope.borrow();
             let struct_sym = guard.resolve_symbol(&s.name, SymbolSpecies::Type)?;
@@ -855,15 +926,17 @@ pub fn conv_type(ty: PType, current_scope: &SharedScope) -> Result<Type> {
         PType::SingleType(ty) => {
             let debug_name = ty.name.clone();
             Type::StructRef(StructRef {
-                sym: current_scope.borrow().resolve_symbol_id(&ty, SymbolSpecies::Type)?,
+                sym: current_scope
+                    .borrow()
+                    .resolve_symbol_id(&ty, SymbolSpecies::Type)?,
                 name_tkn: ty.tkn,
 
                 debug_name,
             })
-        },
+        }
         PType::PathType(_path) => todo!(),
-        PType::ArrayOf(arr) => {
-            Type::ArrayOf(ArrayType {
+        PType::ArrayOf(arr) => Type::ArrayOf(
+            ArrayType {
                 component: Box::new(conv_type(*arr.component, current_scope)?),
                 brack1_tkn: arr.brack1_tkn,
                 dimension: conv_expr_opt_box(arr.dimension, current_scope)?,
@@ -873,8 +946,9 @@ pub fn conv_type(ty: PType, current_scope: &SharedScope) -> Result<Type> {
                 default_size: arr.default_size,
                 default_size_tkn: arr.default_size_tkn,
                 default_kw_tkn: arr.default_kw_tkn,
-            }.into())
-        }
+            }
+            .into(),
+        ),
         PType::TupleOf(tup) => {
             let mut types = Vec::with_capacity(tup.types.len());
             for (ty, tok) in tup.types {
@@ -888,24 +962,30 @@ pub fn conv_type(ty: PType, current_scope: &SharedScope) -> Result<Type> {
         }
         PType::StructDef(def) => {
             let debug_name = def.inner.name.val.clone();
-            let sym = def.inner.symbol_id.expect("first pass must have already added all struct symbol ids");
+            let sym = def
+                .inner
+                .symbol_id
+                .expect("first pass must have already added all struct symbol ids");
             let struct_tkn = def.inner.struct_tkn.clone();
             let name_tkn = def.inner.name.tkn.clone();
             let brace1_tkn = def.inner.brace1_tkn.clone();
             let brace2_tkn = def.inner.brace2_tkn.clone();
             let (scope, methods) = make_struct(sym, current_scope, *def.inner)?;
-            Type::StructDef(StructDef {
-                sym,
-                scope,
-                methods,
-                struct_tkn,
-                name_tkn,
-                brace1_tkn,
-                brace2_tkn,
+            Type::StructDef(
+                StructDef {
+                    sym,
+                    scope,
+                    methods,
+                    struct_tkn,
+                    name_tkn,
+                    brace1_tkn,
+                    brace2_tkn,
 
-                debug_name,
-            }.into())
+                    debug_name,
+                }
+                .into(),
+            )
         }
-        PType::BuiltinType(ty, tkn) => Type::Builtin(BuiltinRef { ty, tkn })
+        PType::BuiltinType(ty, tkn) => Type::Builtin(BuiltinRef { ty, tkn }),
     })
 }

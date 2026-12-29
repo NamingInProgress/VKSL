@@ -1,19 +1,19 @@
-use ast::stmt::Stmt;
+use crate::parser::ast::{ExtensionStmt, IncludeStmt, StructStmt};
 use crate::parser::err::{ParseErr, ParseErrType, TokenExpectation};
+use crate::token;
 use crate::token::tokenizer::Tokenizer;
 use crate::token::{Literal, TokCtx, Token, TokenType};
-use crate::token;
-use err::TokenExpectation::*;
 use ast::Ast;
-use crate::parser::ast::{ExtensionStmt, IncludeStmt, StructStmt};
+use ast::stmt::Stmt;
+use err::TokenExpectation::*;
 
+pub mod ast;
 pub mod err;
 pub mod expr;
-pub mod stmt;
-pub mod types;
 pub mod mods;
 pub mod punct;
-pub mod ast;
+pub mod stmt;
+pub mod types;
 
 pub type Result<T> = core::result::Result<T, ParseErr>;
 pub type TokenRes = token::tokenizer::Result;
@@ -82,7 +82,10 @@ impl<I: Iterator<Item = char>> Parser<I> {
     }
 
     fn expect_next_raw(&mut self, expected: Vec<char>) -> Result<(char, TokCtx)> {
-        let (next, ctx) = self.tokens.next_raw().map_err(|e| self.tokenizer_err(ParseErrType::TokenizerErr(e)))?;
+        let (next, ctx) = self
+            .tokens
+            .next_raw()
+            .map_err(|e| self.tokenizer_err(ParseErrType::TokenizerErr(e)))?;
 
         for option in &expected {
             if next == *option {
@@ -109,7 +112,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
                     }
                 }
                 Literal::UIntLit(a) => return Ok((a, tok.ctx)),
-                _ => {},
+                _ => {}
             }
         }
 
@@ -124,7 +127,10 @@ impl<I: Iterator<Item = char>> Parser<I> {
         };
 
         if name == expected {
-            return Ok(ast::Ident { val: name.clone(), tkn: token.ctx });
+            return Ok(ast::Ident {
+                val: name.clone(),
+                tkn: token.ctx,
+            });
         }
 
         Err(self.token_err_with_hint(
@@ -138,7 +144,10 @@ impl<I: Iterator<Item = char>> Parser<I> {
         let token = self.expect_next(vec![Ident])?;
 
         match token.ty {
-            TokenType::Ident(name) => Ok(ast::Ident { val: name, tkn: token.ctx }),
+            TokenType::Ident(name) => Ok(ast::Ident {
+                val: name,
+                tkn: token.ctx,
+            }),
             _ => unreachable!(),
         }
     }
@@ -185,7 +194,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
                 Lit => {
                     matches!(tt.ty, TokenType::Literal(_))
                 }
-            }))
+            }));
         }
 
         Ok(false)

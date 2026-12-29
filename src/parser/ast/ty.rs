@@ -1,13 +1,13 @@
 use crate::parser::ast::Ident;
 use crate::parser::ast::expr::Expr;
 use crate::parser::ast::stmt::StructStmt;
+use crate::parser::err::ParseErrType;
 use crate::scope::SymbolName;
 use crate::token::TokCtx;
 use itertools::Itertools;
 use mvutils_proc_macro::TryFromString;
 use std::fmt;
 use std::fmt::{Display, Formatter};
-use crate::parser::err::ParseErrType;
 
 #[derive(Clone, Debug)]
 pub enum Type {
@@ -120,14 +120,11 @@ pub struct TupleType {
 
 impl Display for TupleType {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        let inner = self.types.iter()
-            .map(|t| format!("{t:?}"))
-            .join(", ");
+        let inner = self.types.iter().map(|t| format!("{t:?}")).join(", ");
         let data = format!("({inner})");
         f.write_str(&data)
     }
 }
-
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum PrimitivePrimitiveType {
@@ -219,7 +216,11 @@ pub enum PrimitiveType {
 }
 
 impl PrimitiveType {
-    pub fn from_parts(prim: PrimitivePrimitiveType, outer_dim: Option<usize>, inner_dim: Option<usize>) -> Self {
+    pub fn from_parts(
+        prim: PrimitivePrimitiveType,
+        outer_dim: Option<usize>,
+        inner_dim: Option<usize>,
+    ) -> Self {
         macro_rules! match_num {
             ($value:ident, $t1:ident, $t2:ident, $t3:ident, $t4:ident) => {
                 match $value {
@@ -227,7 +228,7 @@ impl PrimitiveType {
                     2 => PrimitiveType::$t2,
                     3 => PrimitiveType::$t3,
                     4 => PrimitiveType::$t4,
-                    _ => unreachable!()
+                    _ => unreachable!(),
                 }
             };
         }
@@ -245,26 +246,22 @@ impl PrimitiveType {
                     2 => match_num!($inner, $t12, $t22, $t32, $t42),
                     3 => match_num!($inner, $t13, $t23, $t33, $t43),
                     4 => match_num!($inner, $t14, $t24, $t34, $t44),
-                    _ => unreachable!()
+                    _ => unreachable!(),
                 }
             };
         }
 
-        if let Some(inner) = inner_dim && let Some(outer) = outer_dim {
+        if let Some(inner) = inner_dim
+            && let Some(outer) = outer_dim
+        {
             match prim {
                 PrimitivePrimitiveType::F32 => match_mat!(
-                    inner, outer,
-                    F32, Vec2, Vec3, Vec4,
-                    Vec2, Mat2, Mat3x2, Mat4x2,
-                    Vec3, Mat2x3, Mat3, Mat4x3,
-                    Vec4, Mat2x4, Mat3x4, Mat4
+                    inner, outer, F32, Vec2, Vec3, Vec4, Vec2, Mat2, Mat3x2, Mat4x2, Vec3, Mat2x3,
+                    Mat3, Mat4x3, Vec4, Mat2x4, Mat3x4, Mat4
                 ),
                 PrimitivePrimitiveType::F64 => match_mat!(
-                    inner, outer,
-                    F64, DVec2, DVec3, DVec4,
-                    DVec2, DMat2, DMat3x2, DMat4x2,
-                    DVec3, DMat2x3, DMat3, DMat4x3,
-                    DVec4, DMat2x4, DMat3x4, DMat4
+                    inner, outer, F64, DVec2, DVec3, DVec4, DVec2, DMat2, DMat3x2, DMat4x2, DVec3,
+                    DMat2x3, DMat3, DMat4x3, DVec4, DMat2x4, DMat3x4, DMat4
                 ),
                 _ => unreachable!(),
             }
@@ -288,49 +285,32 @@ impl PrimitiveType {
             };
         }
         match self {
-            PrimitiveType::F64 |
-            PrimitiveType::F32 => is_to!(F32, F64, Int, UInt),
-            PrimitiveType::Int |
-            PrimitiveType::UInt => is_to!(F32, F64, Int, UInt, Bool),
+            PrimitiveType::F64 | PrimitiveType::F32 => is_to!(F32, F64, Int, UInt),
+            PrimitiveType::Int | PrimitiveType::UInt => is_to!(F32, F64, Int, UInt, Bool),
             PrimitiveType::Bool => is_to!(Int, UInt, Bool),
 
-            PrimitiveType::DVec2 |
-            PrimitiveType::Vec2 => is_to!(Vec2, DVec2, IVec2, UVec2),
-            PrimitiveType::DVec3 |
-            PrimitiveType::Vec3 => is_to!(Vec3, DVec3, IVec3, UVec3),
-            PrimitiveType::DVec4 |
-            PrimitiveType::Vec4 => is_to!(Vec4, DVec4, IVec4, UVec4),
+            PrimitiveType::DVec2 | PrimitiveType::Vec2 => is_to!(Vec2, DVec2, IVec2, UVec2),
+            PrimitiveType::DVec3 | PrimitiveType::Vec3 => is_to!(Vec3, DVec3, IVec3, UVec3),
+            PrimitiveType::DVec4 | PrimitiveType::Vec4 => is_to!(Vec4, DVec4, IVec4, UVec4),
 
-            PrimitiveType::IVec2 |
-            PrimitiveType::UVec2 => is_to!(Vec2, DVec2, IVec2, UVec2, BVec2),
-            PrimitiveType::IVec3 |
-            PrimitiveType::UVec3 => is_to!(Vec3, DVec3, IVec3, UVec3, BVec3),
-            PrimitiveType::IVec4 |
-            PrimitiveType::UVec4 => is_to!(Vec4, DVec4, IVec4, UVec4, BVec4),
+            PrimitiveType::IVec2 | PrimitiveType::UVec2 => is_to!(Vec2, DVec2, IVec2, UVec2, BVec2),
+            PrimitiveType::IVec3 | PrimitiveType::UVec3 => is_to!(Vec3, DVec3, IVec3, UVec3, BVec3),
+            PrimitiveType::IVec4 | PrimitiveType::UVec4 => is_to!(Vec4, DVec4, IVec4, UVec4, BVec4),
 
             PrimitiveType::BVec2 => is_to!(BVec2, IVec2, UVec2),
             PrimitiveType::BVec3 => is_to!(BVec3, IVec3, UVec3),
             PrimitiveType::BVec4 => is_to!(BVec4, IVec4, UVec4),
 
-            PrimitiveType::DMat2 |
-            PrimitiveType::Mat2 => is_to!(Mat2, DMat2),
-            PrimitiveType::DMat3 |
-            PrimitiveType::Mat3 => is_to!(Mat3, DMat3),
-            PrimitiveType::DMat4 |
-            PrimitiveType::Mat4 => is_to!(Mat4, DMat4),
+            PrimitiveType::DMat2 | PrimitiveType::Mat2 => is_to!(Mat2, DMat2),
+            PrimitiveType::DMat3 | PrimitiveType::Mat3 => is_to!(Mat3, DMat3),
+            PrimitiveType::DMat4 | PrimitiveType::Mat4 => is_to!(Mat4, DMat4),
 
-            PrimitiveType::DMat2x3 |
-            PrimitiveType::Mat2x3 => is_to!(Mat2x3, DMat2x3),
-            PrimitiveType::DMat2x4 |
-            PrimitiveType::Mat2x4 => is_to!(Mat2x4, DMat2x4),
-            PrimitiveType::DMat3x2 |
-            PrimitiveType::Mat3x2 => is_to!(Mat3x2, DMat3x2),
-            PrimitiveType::DMat3x4 |
-            PrimitiveType::Mat3x4 => is_to!(Mat3x4, DMat3x4),
-            PrimitiveType::DMat4x2 |
-            PrimitiveType::Mat4x2 => is_to!(Mat4x2, DMat4x2),
-            PrimitiveType::DMat4x3 |
-            PrimitiveType::Mat4x3 => is_to!(Mat4x3, DMat4x3),
+            PrimitiveType::DMat2x3 | PrimitiveType::Mat2x3 => is_to!(Mat2x3, DMat2x3),
+            PrimitiveType::DMat2x4 | PrimitiveType::Mat2x4 => is_to!(Mat2x4, DMat2x4),
+            PrimitiveType::DMat3x2 | PrimitiveType::Mat3x2 => is_to!(Mat3x2, DMat3x2),
+            PrimitiveType::DMat3x4 | PrimitiveType::Mat3x4 => is_to!(Mat3x4, DMat3x4),
+            PrimitiveType::DMat4x2 | PrimitiveType::Mat4x2 => is_to!(Mat4x2, DMat4x2),
+            PrimitiveType::DMat4x3 | PrimitiveType::Mat4x3 => is_to!(Mat4x3, DMat4x3),
         }
     }
 
@@ -341,17 +321,13 @@ impl PrimitiveType {
             };
         }
         match self {
-            PrimitiveType::F32 |
-            PrimitiveType::F64 => if_return!(Bool; Int),
+            PrimitiveType::F32 | PrimitiveType::F64 => if_return!(Bool; Int),
 
             PrimitiveType::Bool => if_return!(F32, F64; Bool),
 
-            PrimitiveType::Vec2 |
-            PrimitiveType::DVec2 => if_return!(BVec2; IVec2),
-            PrimitiveType::Vec3 |
-            PrimitiveType::DVec3 => if_return!(BVec3; IVec3),
-            PrimitiveType::Vec4 |
-            PrimitiveType::DVec4 => if_return!(BVec4; IVec4),
+            PrimitiveType::Vec2 | PrimitiveType::DVec2 => if_return!(BVec2; IVec2),
+            PrimitiveType::Vec3 | PrimitiveType::DVec3 => if_return!(BVec3; IVec3),
+            PrimitiveType::Vec4 | PrimitiveType::DVec4 => if_return!(BVec4; IVec4),
 
             PrimitiveType::BVec2 => if_return!(Vec2, DVec2; IVec2),
             PrimitiveType::BVec3 => if_return!(Vec3, DVec3; IVec3),
@@ -362,18 +338,41 @@ impl PrimitiveType {
     }
 
     pub fn is_swizzleable(&self) -> bool {
-        matches!(self,
-            PrimitiveType::Vec2 | PrimitiveType::Vec3 | PrimitiveType::Vec4 |
-            PrimitiveType::IVec2 | PrimitiveType::IVec3 | PrimitiveType::IVec4 |
-            PrimitiveType::BVec2 | PrimitiveType::BVec3 | PrimitiveType::BVec4 |
-            PrimitiveType::DVec2 | PrimitiveType::DVec3 | PrimitiveType::DVec4 |
-            PrimitiveType::UVec2 | PrimitiveType::UVec3 | PrimitiveType::UVec4 |
-            PrimitiveType::Mat2 | PrimitiveType::Mat3 | PrimitiveType::Mat4 |
-            PrimitiveType::Mat2x3 | PrimitiveType::Mat2x4 | PrimitiveType::Mat3x2 |
-            PrimitiveType::Mat3x4 | PrimitiveType::Mat4x2 | PrimitiveType::Mat4x3 |
-            PrimitiveType::DMat2 | PrimitiveType::DMat3 | PrimitiveType::DMat4 |
-            PrimitiveType::DMat2x3 | PrimitiveType::DMat2x4 | PrimitiveType::DMat3x2 |
-            PrimitiveType::DMat3x4 | PrimitiveType::DMat4x2 | PrimitiveType::DMat4x3
+        matches!(
+            self,
+            PrimitiveType::Vec2
+                | PrimitiveType::Vec3
+                | PrimitiveType::Vec4
+                | PrimitiveType::IVec2
+                | PrimitiveType::IVec3
+                | PrimitiveType::IVec4
+                | PrimitiveType::BVec2
+                | PrimitiveType::BVec3
+                | PrimitiveType::BVec4
+                | PrimitiveType::DVec2
+                | PrimitiveType::DVec3
+                | PrimitiveType::DVec4
+                | PrimitiveType::UVec2
+                | PrimitiveType::UVec3
+                | PrimitiveType::UVec4
+                | PrimitiveType::Mat2
+                | PrimitiveType::Mat3
+                | PrimitiveType::Mat4
+                | PrimitiveType::Mat2x3
+                | PrimitiveType::Mat2x4
+                | PrimitiveType::Mat3x2
+                | PrimitiveType::Mat3x4
+                | PrimitiveType::Mat4x2
+                | PrimitiveType::Mat4x3
+                | PrimitiveType::DMat2
+                | PrimitiveType::DMat3
+                | PrimitiveType::DMat4
+                | PrimitiveType::DMat2x3
+                | PrimitiveType::DMat2x4
+                | PrimitiveType::DMat3x2
+                | PrimitiveType::DMat3x4
+                | PrimitiveType::DMat4x2
+                | PrimitiveType::DMat4x3
         )
     }
 
@@ -382,43 +381,43 @@ impl PrimitiveType {
     // on vec * mat (n rows) || mat * vec (n cols)
     pub fn outer_dim(&self) -> usize {
         match self {
-            PrimitiveType::Vec2 |
-            PrimitiveType::IVec2 |
-            PrimitiveType::BVec2 |
-            PrimitiveType::DVec2 |
-            PrimitiveType::UVec2 |
-            PrimitiveType::Mat2 |
-            PrimitiveType::Mat3x2 |
-            PrimitiveType::Mat4x2 |
-            PrimitiveType::DMat2 |
-            PrimitiveType::DMat3x2 |
-            PrimitiveType::DMat4x2 => 2,
+            PrimitiveType::Vec2
+            | PrimitiveType::IVec2
+            | PrimitiveType::BVec2
+            | PrimitiveType::DVec2
+            | PrimitiveType::UVec2
+            | PrimitiveType::Mat2
+            | PrimitiveType::Mat3x2
+            | PrimitiveType::Mat4x2
+            | PrimitiveType::DMat2
+            | PrimitiveType::DMat3x2
+            | PrimitiveType::DMat4x2 => 2,
 
-            PrimitiveType::Vec3 |
-            PrimitiveType::IVec3 |
-            PrimitiveType::BVec3 |
-            PrimitiveType::DVec3 |
-            PrimitiveType::UVec3 |
-            PrimitiveType::Mat3 |
-            PrimitiveType::Mat2x3 |
-            PrimitiveType::Mat4x3 |
-            PrimitiveType::DMat3 |
-            PrimitiveType::DMat2x3 |
-            PrimitiveType::DMat4x3 => 3,
+            PrimitiveType::Vec3
+            | PrimitiveType::IVec3
+            | PrimitiveType::BVec3
+            | PrimitiveType::DVec3
+            | PrimitiveType::UVec3
+            | PrimitiveType::Mat3
+            | PrimitiveType::Mat2x3
+            | PrimitiveType::Mat4x3
+            | PrimitiveType::DMat3
+            | PrimitiveType::DMat2x3
+            | PrimitiveType::DMat4x3 => 3,
 
-            PrimitiveType::Vec4 |
-            PrimitiveType::IVec4 |
-            PrimitiveType::BVec4 |
-            PrimitiveType::DVec4 |
-            PrimitiveType::UVec4 |
-            PrimitiveType::Mat4 |
-            PrimitiveType::Mat2x4 |
-            PrimitiveType::Mat3x4 |
-            PrimitiveType::DMat4 |
-            PrimitiveType::DMat2x4 |
-            PrimitiveType::DMat3x4 => 4,
+            PrimitiveType::Vec4
+            | PrimitiveType::IVec4
+            | PrimitiveType::BVec4
+            | PrimitiveType::DVec4
+            | PrimitiveType::UVec4
+            | PrimitiveType::Mat4
+            | PrimitiveType::Mat2x4
+            | PrimitiveType::Mat3x4
+            | PrimitiveType::DMat4
+            | PrimitiveType::DMat2x4
+            | PrimitiveType::DMat3x4 => 4,
 
-            _ => unreachable!()
+            _ => unreachable!(),
         }
     }
 
@@ -426,147 +425,227 @@ impl PrimitiveType {
         match self {
             s if s.is_vector() => 1,
 
-            PrimitiveType::Mat2 |
-            PrimitiveType::Mat2x3 |
-            PrimitiveType::Mat2x4 |
-            PrimitiveType::DMat2 |
-            PrimitiveType::DMat2x3 |
-            PrimitiveType::DMat2x4 => 2,
+            PrimitiveType::Mat2
+            | PrimitiveType::Mat2x3
+            | PrimitiveType::Mat2x4
+            | PrimitiveType::DMat2
+            | PrimitiveType::DMat2x3
+            | PrimitiveType::DMat2x4 => 2,
 
-            PrimitiveType::Mat3 |
-            PrimitiveType::Mat3x2 |
-            PrimitiveType::Mat3x4 |
-            PrimitiveType::DMat3 |
-            PrimitiveType::DMat3x2 |
-            PrimitiveType::DMat3x4 => 3,
+            PrimitiveType::Mat3
+            | PrimitiveType::Mat3x2
+            | PrimitiveType::Mat3x4
+            | PrimitiveType::DMat3
+            | PrimitiveType::DMat3x2
+            | PrimitiveType::DMat3x4 => 3,
 
-            PrimitiveType::Mat4 |
-            PrimitiveType::Mat4x2 |
-            PrimitiveType::Mat4x3 |
-            PrimitiveType::DMat4 |
-            PrimitiveType::DMat4x2 |
-            PrimitiveType::DMat4x3 => 4,
+            PrimitiveType::Mat4
+            | PrimitiveType::Mat4x2
+            | PrimitiveType::Mat4x3
+            | PrimitiveType::DMat4
+            | PrimitiveType::DMat4x2
+            | PrimitiveType::DMat4x3 => 4,
 
-            _ => unreachable!()
+            _ => unreachable!(),
         }
     }
 
     pub fn single_vec_size(&self) -> Option<usize> {
         match self {
-            PrimitiveType::F32 |
-            PrimitiveType::Int |
-            PrimitiveType::Bool |
-            PrimitiveType::F64 |
-            PrimitiveType::UInt => Some(1),
+            PrimitiveType::F32
+            | PrimitiveType::Int
+            | PrimitiveType::Bool
+            | PrimitiveType::F64
+            | PrimitiveType::UInt => Some(1),
 
-            PrimitiveType::Vec2 |
-            PrimitiveType::IVec2 |
-            PrimitiveType::BVec2 |
-            PrimitiveType::DVec2 |
-            PrimitiveType::UVec2 => Some(2),
+            PrimitiveType::Vec2
+            | PrimitiveType::IVec2
+            | PrimitiveType::BVec2
+            | PrimitiveType::DVec2
+            | PrimitiveType::UVec2 => Some(2),
 
-            PrimitiveType::Vec3 |
-            PrimitiveType::IVec3 |
-            PrimitiveType::BVec3 |
-            PrimitiveType::DVec3 |
-            PrimitiveType::UVec3 => Some(3),
+            PrimitiveType::Vec3
+            | PrimitiveType::IVec3
+            | PrimitiveType::BVec3
+            | PrimitiveType::DVec3
+            | PrimitiveType::UVec3 => Some(3),
 
-            PrimitiveType::Vec4 |
-            PrimitiveType::IVec4 |
-            PrimitiveType::BVec4 |
-            PrimitiveType::DVec4 |
-            PrimitiveType::UVec4 => Some(4),
+            PrimitiveType::Vec4
+            | PrimitiveType::IVec4
+            | PrimitiveType::BVec4
+            | PrimitiveType::DVec4
+            | PrimitiveType::UVec4 => Some(4),
 
-            _ => None
+            _ => None,
         }
     }
 
     pub fn component_ty(&self) -> PrimitiveType {
         match self {
-            PrimitiveType::Bool | PrimitiveType::BVec2 | PrimitiveType::BVec3 | PrimitiveType::BVec4 => PrimitiveType::Bool,
-            PrimitiveType::Int | PrimitiveType::IVec2 | PrimitiveType::IVec3 | PrimitiveType::IVec4 => PrimitiveType::Int,
-            PrimitiveType::UInt | PrimitiveType::UVec2 | PrimitiveType::UVec3 | PrimitiveType::UVec4 => PrimitiveType::UInt,
-            PrimitiveType::F32 | PrimitiveType::Vec2 | PrimitiveType::Vec3 | PrimitiveType::Vec4 => PrimitiveType::F32,
-            PrimitiveType::F64 | PrimitiveType::DVec2 | PrimitiveType::DVec3 | PrimitiveType::DVec4 => PrimitiveType::F64,
+            PrimitiveType::Bool
+            | PrimitiveType::BVec2
+            | PrimitiveType::BVec3
+            | PrimitiveType::BVec4 => PrimitiveType::Bool,
+            PrimitiveType::Int
+            | PrimitiveType::IVec2
+            | PrimitiveType::IVec3
+            | PrimitiveType::IVec4 => PrimitiveType::Int,
+            PrimitiveType::UInt
+            | PrimitiveType::UVec2
+            | PrimitiveType::UVec3
+            | PrimitiveType::UVec4 => PrimitiveType::UInt,
+            PrimitiveType::F32
+            | PrimitiveType::Vec2
+            | PrimitiveType::Vec3
+            | PrimitiveType::Vec4 => PrimitiveType::F32,
+            PrimitiveType::F64
+            | PrimitiveType::DVec2
+            | PrimitiveType::DVec3
+            | PrimitiveType::DVec4 => PrimitiveType::F64,
 
-            PrimitiveType::Mat2 | PrimitiveType::Mat2x3 | PrimitiveType::Mat2x4 => PrimitiveType::Vec2,
-            PrimitiveType::Mat3 | PrimitiveType::Mat3x2 | PrimitiveType::Mat3x4 => PrimitiveType::Vec3,
-            PrimitiveType::Mat4 | PrimitiveType::Mat4x2 | PrimitiveType::Mat4x3 => PrimitiveType::Vec4,
+            PrimitiveType::Mat2 | PrimitiveType::Mat2x3 | PrimitiveType::Mat2x4 => {
+                PrimitiveType::Vec2
+            }
+            PrimitiveType::Mat3 | PrimitiveType::Mat3x2 | PrimitiveType::Mat3x4 => {
+                PrimitiveType::Vec3
+            }
+            PrimitiveType::Mat4 | PrimitiveType::Mat4x2 | PrimitiveType::Mat4x3 => {
+                PrimitiveType::Vec4
+            }
 
-            PrimitiveType::DMat2 | PrimitiveType::DMat2x3 | PrimitiveType::DMat2x4 => PrimitiveType::DVec2,
-            PrimitiveType::DMat3 | PrimitiveType::DMat3x2 | PrimitiveType::DMat3x4 => PrimitiveType::DVec3,
-            PrimitiveType::DMat4 | PrimitiveType::DMat4x2 | PrimitiveType::DMat4x3 => PrimitiveType::DVec4,
+            PrimitiveType::DMat2 | PrimitiveType::DMat2x3 | PrimitiveType::DMat2x4 => {
+                PrimitiveType::DVec2
+            }
+            PrimitiveType::DMat3 | PrimitiveType::DMat3x2 | PrimitiveType::DMat3x4 => {
+                PrimitiveType::DVec3
+            }
+            PrimitiveType::DMat4 | PrimitiveType::DMat4x2 | PrimitiveType::DMat4x3 => {
+                PrimitiveType::DVec4
+            }
         }
     }
-    
+
     pub fn matrix_component_ty(&self) -> PrimitiveType {
         match self {
-            PrimitiveType::Mat2 | PrimitiveType::Mat2x3 | PrimitiveType::Mat2x4 => PrimitiveType::Vec2,
-            PrimitiveType::Mat3 | PrimitiveType::Mat3x2 | PrimitiveType::Mat3x4 => PrimitiveType::Vec3,
-            PrimitiveType::Mat4 | PrimitiveType::Mat4x2 | PrimitiveType::Mat4x3 => PrimitiveType::Vec4,
+            PrimitiveType::Mat2 | PrimitiveType::Mat2x3 | PrimitiveType::Mat2x4 => {
+                PrimitiveType::Vec2
+            }
+            PrimitiveType::Mat3 | PrimitiveType::Mat3x2 | PrimitiveType::Mat3x4 => {
+                PrimitiveType::Vec3
+            }
+            PrimitiveType::Mat4 | PrimitiveType::Mat4x2 | PrimitiveType::Mat4x3 => {
+                PrimitiveType::Vec4
+            }
 
-            PrimitiveType::DMat2 | PrimitiveType::DMat2x3 | PrimitiveType::DMat2x4 => PrimitiveType::DVec2,
-            PrimitiveType::DMat3 | PrimitiveType::DMat3x2 | PrimitiveType::DMat3x4 => PrimitiveType::DVec3,
-            PrimitiveType::DMat4 | PrimitiveType::DMat4x2 | PrimitiveType::DMat4x3 => PrimitiveType::DVec4,
+            PrimitiveType::DMat2 | PrimitiveType::DMat2x3 | PrimitiveType::DMat2x4 => {
+                PrimitiveType::DVec2
+            }
+            PrimitiveType::DMat3 | PrimitiveType::DMat3x2 | PrimitiveType::DMat3x4 => {
+                PrimitiveType::DVec3
+            }
+            PrimitiveType::DMat4 | PrimitiveType::DMat4x2 | PrimitiveType::DMat4x3 => {
+                PrimitiveType::DVec4
+            }
             t => *t,
         }
     }
 
     pub fn primitive_ty(&self) -> PrimitivePrimitiveType {
         match self {
-            PrimitiveType::Bool | PrimitiveType::BVec2 | PrimitiveType::BVec3 | PrimitiveType::BVec4 => PrimitivePrimitiveType::Bool,
-            PrimitiveType::Int | PrimitiveType::IVec2 | PrimitiveType::IVec3 | PrimitiveType::IVec4 => PrimitivePrimitiveType::Int,
-            PrimitiveType::UInt | PrimitiveType::UVec2 | PrimitiveType::UVec3 | PrimitiveType::UVec4 => PrimitivePrimitiveType::UInt,
-            PrimitiveType::F32 | PrimitiveType::Vec2 | PrimitiveType::Vec3 | PrimitiveType::Vec4 |
-            PrimitiveType::Mat2 | PrimitiveType::Mat3 | PrimitiveType::Mat4 | PrimitiveType::Mat2x3 |
-            PrimitiveType::Mat2x4 | PrimitiveType::Mat3x2 | PrimitiveType::Mat3x4 | PrimitiveType::Mat4x2 |
-            PrimitiveType::Mat4x3 => PrimitivePrimitiveType::F32,
-            PrimitiveType::F64 | PrimitiveType::DVec2 | PrimitiveType::DVec3 | PrimitiveType::DVec4 |
-            PrimitiveType::DMat2 | PrimitiveType::DMat3 | PrimitiveType::DMat4 | PrimitiveType::DMat2x3 |
-            PrimitiveType::DMat2x4 | PrimitiveType::DMat3x2 | PrimitiveType::DMat3x4 | PrimitiveType::DMat4x2 |
-            PrimitiveType::DMat4x3 => PrimitivePrimitiveType::F64,
+            PrimitiveType::Bool
+            | PrimitiveType::BVec2
+            | PrimitiveType::BVec3
+            | PrimitiveType::BVec4 => PrimitivePrimitiveType::Bool,
+            PrimitiveType::Int
+            | PrimitiveType::IVec2
+            | PrimitiveType::IVec3
+            | PrimitiveType::IVec4 => PrimitivePrimitiveType::Int,
+            PrimitiveType::UInt
+            | PrimitiveType::UVec2
+            | PrimitiveType::UVec3
+            | PrimitiveType::UVec4 => PrimitivePrimitiveType::UInt,
+            PrimitiveType::F32
+            | PrimitiveType::Vec2
+            | PrimitiveType::Vec3
+            | PrimitiveType::Vec4
+            | PrimitiveType::Mat2
+            | PrimitiveType::Mat3
+            | PrimitiveType::Mat4
+            | PrimitiveType::Mat2x3
+            | PrimitiveType::Mat2x4
+            | PrimitiveType::Mat3x2
+            | PrimitiveType::Mat3x4
+            | PrimitiveType::Mat4x2
+            | PrimitiveType::Mat4x3 => PrimitivePrimitiveType::F32,
+            PrimitiveType::F64
+            | PrimitiveType::DVec2
+            | PrimitiveType::DVec3
+            | PrimitiveType::DVec4
+            | PrimitiveType::DMat2
+            | PrimitiveType::DMat3
+            | PrimitiveType::DMat4
+            | PrimitiveType::DMat2x3
+            | PrimitiveType::DMat2x4
+            | PrimitiveType::DMat3x2
+            | PrimitiveType::DMat3x4
+            | PrimitiveType::DMat4x2
+            | PrimitiveType::DMat4x3 => PrimitivePrimitiveType::F64,
         }
     }
 
     // do not remind me that matches!() exists, I had a brain fart when writing the following 3 methods
     pub fn is_primitive(&self) -> bool {
         match self {
-            PrimitiveType::F32 |
-            PrimitiveType::F64 |
-            PrimitiveType::Int |
-            PrimitiveType::UInt |
-            PrimitiveType::Bool => true,
-            _ => false
+            PrimitiveType::F32
+            | PrimitiveType::F64
+            | PrimitiveType::Int
+            | PrimitiveType::UInt
+            | PrimitiveType::Bool => true,
+            _ => false,
         }
     }
 
     pub fn is_vector(&self) -> bool {
         match self {
-            PrimitiveType::Vec2 |
-            PrimitiveType::Vec3 |
-            PrimitiveType::Vec4 |
-            PrimitiveType::DVec2 |
-            PrimitiveType::DVec3 |
-            PrimitiveType::DVec4 |
-            PrimitiveType::IVec2 |
-            PrimitiveType::IVec3 |
-            PrimitiveType::IVec4 |
-            PrimitiveType::UVec2 |
-            PrimitiveType::UVec3 |
-            PrimitiveType::UVec4 |
-            PrimitiveType::BVec2 |
-            PrimitiveType::BVec3 |
-            PrimitiveType::BVec4 => true,
-            _ => false
+            PrimitiveType::Vec2
+            | PrimitiveType::Vec3
+            | PrimitiveType::Vec4
+            | PrimitiveType::DVec2
+            | PrimitiveType::DVec3
+            | PrimitiveType::DVec4
+            | PrimitiveType::IVec2
+            | PrimitiveType::IVec3
+            | PrimitiveType::IVec4
+            | PrimitiveType::UVec2
+            | PrimitiveType::UVec3
+            | PrimitiveType::UVec4
+            | PrimitiveType::BVec2
+            | PrimitiveType::BVec3
+            | PrimitiveType::BVec4 => true,
+            _ => false,
         }
     }
 
     pub fn is_matrix(&self) -> bool {
         match self {
-            PrimitiveType::Mat2 | PrimitiveType::DMat2 | PrimitiveType::Mat3 | PrimitiveType::DMat3 | PrimitiveType::Mat4 | PrimitiveType::DMat4 |
-            PrimitiveType::Mat2x3 | PrimitiveType::DMat2x3 | PrimitiveType::Mat2x4 | PrimitiveType::DMat2x4 |
-            PrimitiveType::Mat3x2 | PrimitiveType::DMat3x2 | PrimitiveType::Mat3x4 | PrimitiveType::DMat3x4 |
-            PrimitiveType::Mat4x2 | PrimitiveType::DMat4x2 | PrimitiveType::Mat4x3 | PrimitiveType::DMat4x3 => true,
+            PrimitiveType::Mat2
+            | PrimitiveType::DMat2
+            | PrimitiveType::Mat3
+            | PrimitiveType::DMat3
+            | PrimitiveType::Mat4
+            | PrimitiveType::DMat4
+            | PrimitiveType::Mat2x3
+            | PrimitiveType::DMat2x3
+            | PrimitiveType::Mat2x4
+            | PrimitiveType::DMat2x4
+            | PrimitiveType::Mat3x2
+            | PrimitiveType::DMat3x2
+            | PrimitiveType::Mat3x4
+            | PrimitiveType::DMat3x4
+            | PrimitiveType::Mat4x2
+            | PrimitiveType::DMat4x2
+            | PrimitiveType::Mat4x3
+            | PrimitiveType::DMat4x3 => true,
             _ => false,
         }
     }
@@ -591,9 +670,9 @@ impl PrimitiveType {
         }
 
         match self {
-            PrimitiveType::Vec2  => swizzle!(2, F32, Vec2, Vec3, Vec4),
-            PrimitiveType::Vec3  => swizzle!(3, F32, Vec2, Vec3, Vec4),
-            PrimitiveType::Vec4  => swizzle!(4, F32, Vec2, Vec3, Vec4),
+            PrimitiveType::Vec2 => swizzle!(2, F32, Vec2, Vec3, Vec4),
+            PrimitiveType::Vec3 => swizzle!(3, F32, Vec2, Vec3, Vec4),
+            PrimitiveType::Vec4 => swizzle!(4, F32, Vec2, Vec3, Vec4),
 
             PrimitiveType::IVec2 => swizzle!(2, Int, IVec2, IVec3, IVec4),
             PrimitiveType::IVec3 => swizzle!(3, Int, IVec2, IVec3, IVec4),
@@ -631,11 +710,14 @@ impl PrimitiveType {
             PrimitiveType::DMat4x2 => swizzle!(2, DVec4, DMat4x2, DMat4x3, DMat4),
             PrimitiveType::DMat4x3 => swizzle!(3, DVec4, DMat4x2, DMat4x3, DMat4),
 
-            _ => unreachable!()
+            _ => unreachable!(),
         }
     }
-    
-    pub fn try_cast(l: PrimitiveType, r: PrimitiveType) -> Result<(PrimitiveType, PrimitiveType), ParseErrType> {
+
+    pub fn try_cast(
+        l: PrimitiveType,
+        r: PrimitiveType,
+    ) -> Result<(PrimitiveType, PrimitiveType), ParseErrType> {
         let (l_ppt, r_ppt) = (l.primitive_ty(), r.primitive_ty());
 
         if l_ppt == r_ppt {
@@ -643,25 +725,45 @@ impl PrimitiveType {
         }
 
         match (r, l_ppt) {
-            (PrimitiveType::Int, PrimitivePrimitiveType::F32) => return Ok((l, PrimitiveType::F32)),
-            (PrimitiveType::UInt, PrimitivePrimitiveType::F32) => return Ok((l, PrimitiveType::F32)),
-            (PrimitiveType::F32, PrimitivePrimitiveType::F64) => return Ok((l, PrimitiveType::F64)),
+            (PrimitiveType::Int, PrimitivePrimitiveType::F32) => {
+                return Ok((l, PrimitiveType::F32));
+            }
+            (PrimitiveType::UInt, PrimitivePrimitiveType::F32) => {
+                return Ok((l, PrimitiveType::F32));
+            }
+            (PrimitiveType::F32, PrimitivePrimitiveType::F64) => {
+                return Ok((l, PrimitiveType::F64));
+            }
 
             // Statistically less probable
-            (PrimitiveType::Int, PrimitivePrimitiveType::F64) => return Ok((l, PrimitiveType::F64)),
-            (PrimitiveType::UInt, PrimitivePrimitiveType::F64) => return Ok((l, PrimitiveType::F64)),
+            (PrimitiveType::Int, PrimitivePrimitiveType::F64) => {
+                return Ok((l, PrimitiveType::F64));
+            }
+            (PrimitiveType::UInt, PrimitivePrimitiveType::F64) => {
+                return Ok((l, PrimitiveType::F64));
+            }
             _ => {}
         }
 
         // Statistically even less probable
         match (l, r_ppt) {
-            (PrimitiveType::Int, PrimitivePrimitiveType::F32) => return Ok((PrimitiveType::F32, r)),
-            (PrimitiveType::UInt, PrimitivePrimitiveType::F32) => return Ok((PrimitiveType::F32, r)),
-            (PrimitiveType::F32, PrimitivePrimitiveType::F64) => return Ok((PrimitiveType::F64, r)),
+            (PrimitiveType::Int, PrimitivePrimitiveType::F32) => {
+                return Ok((PrimitiveType::F32, r));
+            }
+            (PrimitiveType::UInt, PrimitivePrimitiveType::F32) => {
+                return Ok((PrimitiveType::F32, r));
+            }
+            (PrimitiveType::F32, PrimitivePrimitiveType::F64) => {
+                return Ok((PrimitiveType::F64, r));
+            }
 
             // Statistically less probable
-            (PrimitiveType::Int, PrimitivePrimitiveType::F64) => return Ok((PrimitiveType::F64, r)),
-            (PrimitiveType::UInt, PrimitivePrimitiveType::F64) => return Ok((PrimitiveType::F64, r)),
+            (PrimitiveType::Int, PrimitivePrimitiveType::F64) => {
+                return Ok((PrimitiveType::F64, r));
+            }
+            (PrimitiveType::UInt, PrimitivePrimitiveType::F64) => {
+                return Ok((PrimitiveType::F64, r));
+            }
             _ => {}
         }
 

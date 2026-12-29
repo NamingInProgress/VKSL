@@ -1,11 +1,15 @@
-use crate::parser::ast::expr::{AccessExpr, AccessFnCallExpr, ArrayExpr, AssignExpr, BinExpr, BlockExpr, Expr, FnCallExpr, IndexExpr, LitExpr, NonuniformExpr, PostFixExpr, PreFixExpr, TernaryExpr, ThisExpr, TupleAccessExpr, TupleExpr, UnaryExpr, VarExpr};
-use crate::{parser, Te, T};
-use crate::parser::ast::{AsExpr, ConstructExpr, FieldInit, Ident, IfExpr, IfStmt};
-use crate::parser::ast::ty::PrimitiveType;
-use crate::parser::err::ParseErrType;
 use crate::parser::Parser;
+use crate::parser::ast::expr::{
+    AccessExpr, AccessFnCallExpr, ArrayExpr, AssignExpr, BinExpr, BlockExpr, Expr, FnCallExpr,
+    IndexExpr, LitExpr, NonuniformExpr, PostFixExpr, PreFixExpr, TernaryExpr, ThisExpr,
+    TupleAccessExpr, TupleExpr, UnaryExpr, VarExpr,
+};
+use crate::parser::ast::ty::PrimitiveType;
+use crate::parser::ast::{AsExpr, ConstructExpr, FieldInit, Ident, IfExpr, IfStmt};
+use crate::parser::err::ParseErrType;
 use crate::parser::types::DefaultRuleset;
 use crate::token::{Keyword, Literal, Operator, Token, TokenType};
+use crate::{T, Te, parser};
 
 impl<I: Iterator<Item = char>> Parser<I> {
     pub fn parse_expr(&mut self) -> parser::Result<Expr> {
@@ -35,8 +39,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
                 ..
             }) = self.peek_token()?
             {
-                let inner_precedence =
-                    inner_op.precedence(&inner_ctx)?;
+                let inner_precedence = inner_op.precedence(&inner_ctx)?;
 
                 if inner_precedence <= precedence {
                     break;
@@ -75,19 +78,18 @@ impl<I: Iterator<Item = char>> Parser<I> {
     //     Block(BlockExpr), {$stmt*}           --DONE
     //     Unnamed,             ($parse)        --DONE
 
-
     // TODO: at the same time as allowing anonymous inlined structs, add their constructor here
 
     fn parse_primary_expression(&mut self) -> parser::Result<Expr> {
         let next = self.unwrap_next()?;
         let primary = match next.ty {
-            TokenType::Literal(lit) => {
-                Expr::Literal(LitExpr {
-                    lit,
-                    lit_tkn: next.ctx,
-                })
-            }
-            TokenType::Operator(op) if matches!(op, Operator::Minus | Operator::Not | Operator::BitNegate) => {
+            TokenType::Literal(lit) => Expr::Literal(LitExpr {
+                lit,
+                lit_tkn: next.ctx,
+            }),
+            TokenType::Operator(op)
+                if matches!(op, Operator::Minus | Operator::Not | Operator::BitNegate) =>
+            {
                 let expr = self.parse_primary_expression()?;
                 Expr::Unary(UnaryExpr {
                     op,
@@ -110,11 +112,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
                     expr: Box::new(expr),
                 })
             }
-            TokenType::Keyword(Keyword::This) => {
-                Expr::This(ThisExpr {
-                    this_tkn: next.ctx,
-                })
-            }
+            TokenType::Keyword(Keyword::This) => Expr::This(ThisExpr { this_tkn: next.ctx }),
             TokenType::Keyword(Keyword::If) => {
                 let l_paren = self.expect_next(Te!('('))?.ctx;
                 let cond = Box::new(self.parse_expr()?);
@@ -132,14 +130,20 @@ impl<I: Iterator<Item = char>> Parser<I> {
                     r_paren,
                     branch,
                     else_tkn,
-                    else_branch
+                    else_branch,
                 })
             }
             TokenType::Ident(name) => {
                 let ident = (name, next.ctx).into();
-                if let Ok(Token { ty: TokenType::LParen, .. }) = self.unwrap_peek() {
+                if let Ok(Token {
+                    ty: TokenType::LParen,
+                    ..
+                }) = self.unwrap_peek()
+                {
                     let open_tkn = self.unwrap_next()?.ctx;
-                    let args = self.parse_punctuated(T![,], T![')'], true, Self::parse_expr).try_collect()?;
+                    let args = self
+                        .parse_punctuated(T![,], T![')'], true, Self::parse_expr)
+                        .try_collect()?;
                     let close_tkn = self.expect_next(Te!(')'))?.ctx;
                     Expr::FnCall(FnCallExpr {
                         ident,
@@ -147,8 +151,14 @@ impl<I: Iterator<Item = char>> Parser<I> {
                         args,
                         close_tkn,
                     })
-                } else if let Ok(Token { ty: TokenType::LBrace, .. }) = self.unwrap_peek() {
-                    fn parse_struct_assign<I: Iterator<Item = char>>(parser: &mut Parser<I>) -> parser::Result<FieldInit> {
+                } else if let Ok(Token {
+                    ty: TokenType::LBrace,
+                    ..
+                }) = self.unwrap_peek()
+                {
+                    fn parse_struct_assign<I: Iterator<Item = char>>(
+                        parser: &mut Parser<I>,
+                    ) -> parser::Result<FieldInit> {
                         let name = parser.expect_ident()?;
                         let colon_tkn = parser.expect_next(Te![:])?.ctx;
                         let expr = parser.parse_expr()?;
@@ -159,7 +169,9 @@ impl<I: Iterator<Item = char>> Parser<I> {
                         })
                     }
                     let open_tkn = self.unwrap_next()?.ctx;
-                    let fields = self.parse_punctuated(T![,], T!['}'], true, parse_struct_assign).try_collect()?;
+                    let fields = self
+                        .parse_punctuated(T![,], T!['}'], true, parse_struct_assign)
+                        .try_collect()?;
                     let close_tkn = self.expect_next(Te!('}'))?.ctx;
                     Expr::Construct(ConstructExpr {
                         name: ident,
@@ -167,28 +179,30 @@ impl<I: Iterator<Item = char>> Parser<I> {
                         fields,
                         brace2_tkn: close_tkn,
                     })
-                } else if let Ok(Token { ty: TokenType::Operator(op), ctx }) = self.unwrap_peek() && matches!(op, Operator::MinusMinus | Operator::PlusPlus) {
+                } else if let Ok(Token {
+                    ty: TokenType::Operator(op),
+                    ctx,
+                }) = self.unwrap_peek()
+                    && matches!(op, Operator::MinusMinus | Operator::PlusPlus)
+                {
                     self.skip();
                     Expr::PostFix(PostFixExpr {
                         op,
                         op_tkn: ctx,
-                        expr: Box::new(Expr::Variable(VarExpr {
-                            ident,
-                        })),
+                        expr: Box::new(Expr::Variable(VarExpr { ident })),
                     })
-                }
-                else {
-                    Expr::Variable(VarExpr {
-                        ident,
-                    })
+                } else {
+                    Expr::Variable(VarExpr { ident })
                 }
             }
             TokenType::LParen => {
-                let mut args = self.parse_punctuated(T![,], T![')'], true, Self::parse_expr).try_collect()?;
+                let mut args = self
+                    .parse_punctuated(T![,], T![')'], true, Self::parse_expr)
+                    .try_collect()?;
                 let close_tkn = self.expect_next(Te![')'])?.ctx;
 
                 // did actually come back!
-                if args.len() == 1 && args[0].1.is_none()  {
+                if args.len() == 1 && args[0].1.is_none() {
                     args.pop().expect("vec has exactly 1 element").0
                 } else {
                     Expr::Tuple(TupleExpr {
@@ -199,7 +213,9 @@ impl<I: Iterator<Item = char>> Parser<I> {
                 }
             }
             TokenType::LBracket => {
-                let args = self.parse_punctuated(T![,], T![']'], true, Self::parse_expr).try_collect()?;
+                let args = self
+                    .parse_punctuated(T![,], T![']'], true, Self::parse_expr)
+                    .try_collect()?;
                 let close_tkn = self.expect_next(Te![']'])?.ctx;
                 Expr::Array(ArrayExpr {
                     open_tkn: next.ctx,
@@ -209,7 +225,13 @@ impl<I: Iterator<Item = char>> Parser<I> {
             }
             TokenType::LBrace => {
                 let mut block = Vec::new();
-                while !matches!(self.unwrap_peek(), Ok(Token { ty: TokenType::RBrace, .. } )) {
+                while !matches!(
+                    self.unwrap_peek(),
+                    Ok(Token {
+                        ty: TokenType::RBrace,
+                        ..
+                    })
+                ) {
                     block.push(self.parse_stmt(false)?);
                 }
                 let close_tkn = self.expect_next(Te!['}'])?.ctx;
@@ -229,7 +251,10 @@ impl<I: Iterator<Item = char>> Parser<I> {
         self.parse_secondary_expression(primary)
     }
 
-    fn deduce_failed_primary_expression_parse_error(&mut self, tok: TokenType) -> (ParseErrType, String) {
+    fn deduce_failed_primary_expression_parse_error(
+        &mut self,
+        tok: TokenType,
+    ) -> (ParseErrType, String) {
         match tok {
             TokenType::Literal(_) | TokenType::Ident(_) | TokenType::LParen | TokenType::LBrace | TokenType::LBracket | TokenType::Keyword(Keyword::Nonuniform) | TokenType::Keyword(Keyword::This) => unreachable!(),
             TokenType::Operator(op) if matches!(op, Operator::Minus | Operator::Not | Operator::MinusMinus | Operator::PlusPlus) => unreachable!(),
@@ -259,7 +284,10 @@ impl<I: Iterator<Item = char>> Parser<I> {
 
     fn parse_secondary_expression(&mut self, primary: Expr) -> parser::Result<Expr> {
         match self.unwrap_peek() {
-            Ok(Token { ty: TokenType::Question, ctx }) => {
+            Ok(Token {
+                ty: TokenType::Question,
+                ctx,
+            }) => {
                 self.skip();
                 let yes = self.parse_expr()?;
                 let colon_tkn = self.expect_next(Te![:])?.ctx;
@@ -272,9 +300,16 @@ impl<I: Iterator<Item = char>> Parser<I> {
                     no: Box::new(no),
                 }))
             }
-            Ok(Token { ty: TokenType::Operator(Operator::Dot), ctx }) => {
+            Ok(Token {
+                ty: TokenType::Operator(Operator::Dot),
+                ctx,
+            }) => {
                 self.skip();
-                if let Ok(Token { ty: TokenType::Literal(lit), ctx }) = self.unwrap_peek() {
+                if let Ok(Token {
+                    ty: TokenType::Literal(lit),
+                    ctx,
+                }) = self.unwrap_peek()
+                {
                     self.skip();
                     let component = match lit {
                         Literal::UIntLit(v) => v,
@@ -291,9 +326,15 @@ impl<I: Iterator<Item = char>> Parser<I> {
                     }))
                 } else {
                     let ident = self.expect_ident()?;
-                    if let Ok(Token { ty: TokenType::LParen, .. }) = self.unwrap_peek() {
+                    if let Ok(Token {
+                        ty: TokenType::LParen,
+                        ..
+                    }) = self.unwrap_peek()
+                    {
                         let open_tkn = self.unwrap_next()?.ctx;
-                        let args = self.parse_punctuated(T![,], T![')'], true, Self::parse_expr).try_collect()?;
+                        let args = self
+                            .parse_punctuated(T![,], T![')'], true, Self::parse_expr)
+                            .try_collect()?;
                         let close_tkn = self.expect_next(Te!(')'))?.ctx;
                         self.parse_secondary_expression(Expr::AccessFnCall(AccessFnCallExpr {
                             parent: Box::new(primary),
@@ -311,7 +352,10 @@ impl<I: Iterator<Item = char>> Parser<I> {
                     }
                 }
             }
-            Ok(Token { ty: TokenType::Operator(Operator::Assign), ctx }) => {
+            Ok(Token {
+                ty: TokenType::Operator(Operator::Assign),
+                ctx,
+            }) => {
                 self.skip();
                 let value = self.parse_expr()?;
                 // i had to change shit cuz it did parse stuff it should, i hoenstly cant tell nor can i be asked to use my brain
@@ -322,7 +366,10 @@ impl<I: Iterator<Item = char>> Parser<I> {
                     rhs: Box::new(value),
                 }))
             }
-            Ok(Token { ty: TokenType::Keyword(Keyword::As), ctx }) => {
+            Ok(Token {
+                ty: TokenType::Keyword(Keyword::As),
+                ctx,
+            }) => {
                 self.skip();
                 let ty = self.parse_type(DefaultRuleset::default())?;
                 self.parse_secondary_expression(Expr::As(AsExpr {
@@ -331,7 +378,10 @@ impl<I: Iterator<Item = char>> Parser<I> {
                     ty,
                 }))
             }
-            Ok(Token { ty: TokenType::LBracket, ctx }) => {
+            Ok(Token {
+                ty: TokenType::LBracket,
+                ctx,
+            }) => {
                 self.skip();
                 let expr = self.parse_expr()?;
                 let close_tkn = self.expect_next(Te![']'])?.ctx;
@@ -339,18 +389,27 @@ impl<I: Iterator<Item = char>> Parser<I> {
                     array: Box::new(primary),
                     open_tkn: ctx,
                     index: Box::new(expr),
-                    close_tkn
+                    close_tkn,
                 }))
             }
-            Ok(Token { ty: TokenType::Pipe, ctx }) => {
+            Ok(Token {
+                ty: TokenType::Pipe,
+                ctx,
+            }) => {
                 self.skip();
                 let next = self.unwrap_next()?;
                 match next.ty {
                     TokenType::Ident(val) => {
                         let ident = Ident { val, tkn: next.ctx };
-                        if let Ok(Token { ty: TokenType::LParen, .. }) = self.unwrap_peek() {
+                        if let Ok(Token {
+                            ty: TokenType::LParen,
+                            ..
+                        }) = self.unwrap_peek()
+                        {
                             let open_tkn = self.unwrap_next()?.ctx;
-                            let mut args = self.parse_punctuated(T![,], T![')'], true, Self::parse_expr).try_collect()?;
+                            let mut args = self
+                                .parse_punctuated(T![,], T![')'], true, Self::parse_expr)
+                                .try_collect()?;
                             if !args.is_empty() {
                                 let last = args.len() - 1;
                                 args[last].1 = Some(ctx);
@@ -373,7 +432,9 @@ impl<I: Iterator<Item = char>> Parser<I> {
                         }
                     }
                     TokenType::LParen => {
-                        let mut args = self.parse_punctuated(T![,], T![')'], true, Self::parse_expr).try_collect()?;
+                        let mut args = self
+                            .parse_punctuated(T![,], T![')'], true, Self::parse_expr)
+                            .try_collect()?;
                         if !args.is_empty() {
                             let last = args.len() - 1;
                             args[last].1 = Some(ctx);
@@ -388,15 +449,17 @@ impl<I: Iterator<Item = char>> Parser<I> {
                         // if args.len() == 1 && args[0].1.is_none()  {
                         //     self.parse_secondary_expression(args.pop().expect("vec has exactly 1 element").0)
                         // } else {
-                            self.parse_secondary_expression(Expr::Tuple(TupleExpr {
-                                open_tkn: next.ctx,
-                                args,
-                                close_tkn,
-                            }))
+                        self.parse_secondary_expression(Expr::Tuple(TupleExpr {
+                            open_tkn: next.ctx,
+                            args,
+                            close_tkn,
+                        }))
                         // }
                     }
                     TokenType::LBracket => {
-                        let mut args = self.parse_punctuated(T![,], T![']'], true, Self::parse_expr).try_collect()?;
+                        let mut args = self
+                            .parse_punctuated(T![,], T![']'], true, Self::parse_expr)
+                            .try_collect()?;
                         if !args.is_empty() {
                             let last = args.len() - 1;
                             args[last].1 = Some(ctx);
@@ -410,12 +473,13 @@ impl<I: Iterator<Item = char>> Parser<I> {
                             close_tkn,
                         }))
                     }
-                    _ => Err(self.token_err(ParseErrType::UnexpectedToken(next.clone(), Te![ID '[' '(']), next))
+                    _ => Err(self.token_err(
+                        ParseErrType::UnexpectedToken(next.clone(), Te![ID '[' '(']),
+                        next,
+                    )),
                 }
-
-
             }
-            _ => Ok(primary)
+            _ => Ok(primary),
         }
     }
 }

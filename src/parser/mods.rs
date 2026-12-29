@@ -1,10 +1,10 @@
-use std::collections::hash_map::Values;
 use crate::parser;
-use crate::parser::err::{ParseErr, ParseErrType};
 use crate::parser::Parser;
+use crate::parser::err::{ParseErr, ParseErrType};
 use crate::token::{TokCtx, TokenType};
 use itertools::Itertools;
 use std::collections::HashMap;
+use std::collections::hash_map::Values;
 use std::fmt::Display;
 use std::mem;
 
@@ -43,14 +43,15 @@ impl Display for Modifier {
             Modifier::STD430 => "std430",
             Modifier::Static => "static",
             Modifier::Pure => "pure",
-        }.to_string();
+        }
+        .to_string();
         write!(f, "{}", str)
     }
 }
 
 #[derive(Clone, Debug)]
 pub struct Mods {
-    mods: HashMap<Modifier, TokCtx>
+    mods: HashMap<Modifier, TokCtx>,
 }
 
 #[derive(Clone, Debug)]
@@ -82,7 +83,7 @@ impl ResMods {
     }
 }
 
-impl<I: Iterator<Item=char>> Parser<I> {
+impl<I: Iterator<Item = char>> Parser<I> {
     pub fn parse_mods(&mut self) -> parser::Result<Mods> {
         let mut hashset = HashMap::new();
 
@@ -92,15 +93,13 @@ impl<I: Iterator<Item=char>> Parser<I> {
                     self.unwrap_next()?;
                     let m = unsafe { mem::transmute(kw) };
                     hashset.insert(m, token.ctx);
-                    continue
+                    continue;
                 }
             }
             break;
         }
 
-        Ok(Mods {
-            mods: hashset,
-        })
+        Ok(Mods { mods: hashset })
     }
 
     pub fn validate_mods(&mut self, mut mods: Mods, usage: ModsUsage) -> parser::Result<ResMods> {
@@ -128,15 +127,16 @@ impl<I: Iterator<Item=char>> Parser<I> {
                     for option in &options {
                         if let Some(token) = mods.mods.remove(option) {
                             if success {
-                                let options_str = options.iter()
-                                    .map(|s| format!("`{s}`"))
-                                    .join(", ");
+                                let options_str =
+                                    options.iter().map(|s| format!("`{s}`")).join(", ");
 
                                 let ctx = token.clone();
                                 let e = ParseErr {
                                     ty: ParseErrType::IllegalModifier(*option),
                                     ctx,
-                                    hint: Some(format!("only one of {options_str} is permitted. Consider removing `{option}`")),
+                                    hint: Some(format!(
+                                        "only one of {options_str} is permitted. Consider removing `{option}`"
+                                    )),
                                 };
 
                                 return Err(e);
@@ -148,11 +148,10 @@ impl<I: Iterator<Item=char>> Parser<I> {
                     }
 
                     if !success {
-                        let options_str = options.iter()
-                            .map(|s| format!("`{s}`"))
-                            .join(", ");
+                        let options_str = options.iter().map(|s| format!("`{s}`")).join(", ");
 
-                        let recommendation = options.first()
+                        let recommendation = options
+                            .first()
                             .copied()
                             .unwrap_or(Modifier::Enable)
                             .to_string();
@@ -160,7 +159,9 @@ impl<I: Iterator<Item=char>> Parser<I> {
                         let e = ParseErr {
                             ty: ParseErrType::MissingModifier,
                             ctx: self.tokens.create_context(),
-                            hint: Some(format!("one of {options_str} is required. Consider adding `{recommendation}`")),
+                            hint: Some(format!(
+                                "one of {options_str} is required. Consider adding `{recommendation}`"
+                            )),
                         };
 
                         return Err(e);
@@ -176,14 +177,14 @@ impl<I: Iterator<Item=char>> Parser<I> {
                     for option in &options {
                         if let Some(token) = mods.mods.remove(option) {
                             if success {
-                                let options_str = options.iter()
-                                    .map(|s| s.to_string())
-                                    .join(", ");
+                                let options_str = options.iter().map(|s| s.to_string()).join(", ");
 
                                 let e = ParseErr {
                                     ty: ParseErrType::IllegalModifier(*option),
                                     ctx: token,
-                                    hint: Some(format!("only one of {options_str} is permitted. Consider removing `{option}`")),
+                                    hint: Some(format!(
+                                        "only one of {options_str} is permitted. Consider removing `{option}`"
+                                    )),
                                 };
 
                                 return Err(e);
@@ -201,20 +202,20 @@ impl<I: Iterator<Item=char>> Parser<I> {
             return Err(ParseErr {
                 ty: ParseErrType::IllegalModifier(unhandled_mod),
                 ctx: token,
-                hint: Some(format!("`{unhandled_mod}` is not a valid modifier in this context")),
+                hint: Some(format!(
+                    "`{unhandled_mod}` is not a valid modifier in this context"
+                )),
             });
         }
 
-        Ok(ResMods {
-            found,
-        })
+        Ok(ResMods { found })
     }
 }
 
 pub enum ModRule {
     Either(Vec<Modifier>),
     OnceOr(Modifier),
-    EitherOr(Vec<Modifier>)
+    EitherOr(Vec<Modifier>),
 }
 
 pub type RuleKey = &'static str;

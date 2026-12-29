@@ -3,18 +3,18 @@ use crate::parser;
 use crate::parser::Parser;
 use crate::parser::ast::{ExtensionStmt, IncludeFlavour, IncludeStmt};
 use crate::parser::err::{ParseErr, ParseErrType};
+use crate::scope::const_eval::ConstEval;
 use crate::scope::type_res::ITypeResolver;
 use crate::scope::{const_eval, name_res, struct_res};
 use crate::token::TokCtx;
 use crate::token::tokenizer::Tokenizer;
+use mvutils::utils::TetrahedronOp;
+use mvutils::version::Version;
 use std::collections::{HashSet, VecDeque};
 use std::fs::File;
 use std::io::Read;
 use std::path::PathBuf;
 use std::sync::Arc;
-use mvutils::utils::TetrahedronOp;
-use mvutils::version::Version;
-use crate::scope::const_eval::ConstEval;
 
 #[macro_export]
 macro_rules! critical_error {
@@ -56,19 +56,36 @@ impl VkslCompiler {
             structs.append(&mut extra_structs);
             ast.append(&mut extra_ast);
         }
-        
+
         for extension in self.extensions.drain(..) {
-            if let Err((e, b)) = self.options.features.set(&extension.extension.val, extension.value) {
+            if let Err((e, b)) = self
+                .options
+                .features
+                .set(&extension.extension.val, extension.value)
+            {
                 return Err(ParseErr {
                     ty: ParseErrType::ExtensionErr(e),
                     ctx: b.yn(extension.value_tkn, extension.extension.tkn),
-                    hint: Some(b.yn("consider removing conflicting duplicate `extension` statement", "consider removing non-existing `extension` statement").to_string()),
-                })
+                    hint: Some(
+                        b.yn(
+                            "consider removing conflicting duplicate `extension` statement",
+                            "consider removing non-existing `extension` statement",
+                        )
+                        .to_string(),
+                    ),
+                });
             }
         }
 
-        if self.options.features.force_unsupported_functions.state(false) {
-            eprintln!("WARNING: `force_unsupported_functions` is enabled, this will assume you know what you are doing, you must always save the result of these function calls into a variable with a known type!");
+        if self
+            .options
+            .features
+            .force_unsupported_functions
+            .state(false)
+        {
+            eprintln!(
+                "WARNING: `force_unsupported_functions` is enabled, this will assume you know what you are doing, you must always save the result of these function calls into a variable with a known type!"
+            );
         }
 
         structs.append(&mut ast);
@@ -98,10 +115,19 @@ impl VkslCompiler {
         Ok(())
     }
 
-    fn process_file(&mut self, path: PathBuf) -> parser::Result<(parser::ast::Ast, parser::ast::Ast)> {
+    fn process_file(
+        &mut self,
+        path: PathBuf,
+    ) -> parser::Result<(parser::ast::Ast, parser::ast::Ast)> {
         let mut buffer = String::new();
-        let parent_dir = path.parent().expect("Path is a file thus has a parent").to_path_buf();
-        File::open(path.clone()).map_err(Self::io_err)?.read_to_string(&mut buffer).map_err(Self::io_err)?;
+        let parent_dir = path
+            .parent()
+            .expect("Path is a file thus has a parent")
+            .to_path_buf();
+        File::open(path.clone())
+            .map_err(Self::io_err)?
+            .read_to_string(&mut buffer)
+            .map_err(Self::io_err)?;
         let tokens = Tokenizer::new(buffer.chars(), Some(path));
         let parser = Parser::new(tokens);
         let (structs, ast, includes, mut extensions) = parser.parse()?;
@@ -112,7 +138,11 @@ impl VkslCompiler {
         Ok((structs, ast))
     }
 
-    fn process_includes(&mut self, includes: Vec<IncludeStmt>, parent: PathBuf) -> parser::Result<()> {
+    fn process_includes(
+        &mut self,
+        includes: Vec<IncludeStmt>,
+        parent: PathBuf,
+    ) -> parser::Result<()> {
         for include in includes {
             match include.flavour {
                 IncludeFlavour::Local => {
@@ -124,7 +154,7 @@ impl VkslCompiler {
                             ty: ParseErrType::IncludeNotFound(include.path),
                             ctx: include.path_tkn,
                             hint: None,
-                        })
+                        });
                     }
 
                     // hopefully means that symlinks to the same file arent included twice despite having different paths
@@ -159,7 +189,7 @@ impl VkslCompiler {
                             ty: ParseErrType::IncludeNotFound(include.path),
                             ctx: include.path_tkn,
                             hint: None,
-                        })
+                        });
                     }
                 }
             }

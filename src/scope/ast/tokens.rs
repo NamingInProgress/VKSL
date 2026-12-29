@@ -1,6 +1,17 @@
-use crate::scope::ast::expr::{AccessExpr, AccessFnCallExpr, ArrayExpr, AsExpr, AssignExpr, BinExpr, BlockExpr, BuiltinFnCallExpr, ConstructExpr, ConstructorExpr, Expr, FnCallExpr, IfExpr, IndexExpr, LitExpr, NonuniformExpr, PostFixExpr, PreFixExpr, TernaryExpr, ThisExpr, TupleAccessExpr, TupleExpr, UnaryExpr, VarExpr};
-use crate::scope::ast::stmt::{BlockStmt, BreakStmt, CompoundStmt, ConstDeclStmt, ContinueStmt, ExprStmt, ForStmt, IfStmt, InputStmt, MethodDeclStmt, OutputStmt, ProvideStmt, PushConstantsStmt, ReturnStmt, SemiStmt, Stmt, StructStmt, UniformStmt, VarDeclStmt, WhileStmt, YieldStmt};
-use crate::scope::ast::ty::{ArrayType, BuiltinRef, PrimitiveRef, StructDef, StructRef, TupleDef, Type};
+use crate::scope::ast::expr::{
+    AccessExpr, AccessFnCallExpr, ArrayExpr, AsExpr, AssignExpr, BinExpr, BlockExpr,
+    BuiltinFnCallExpr, ConstructExpr, ConstructorExpr, Expr, FnCallExpr, IfExpr, IndexExpr,
+    LitExpr, NonuniformExpr, PostFixExpr, PreFixExpr, TernaryExpr, ThisExpr, TupleAccessExpr,
+    TupleExpr, UnaryExpr, VarExpr,
+};
+use crate::scope::ast::stmt::{
+    BlockStmt, BreakStmt, CompoundStmt, ConstDeclStmt, ContinueStmt, ExprStmt, ForStmt, IfStmt,
+    InputStmt, MethodDeclStmt, OutputStmt, ProvideStmt, PushConstantsStmt, ReturnStmt, SemiStmt,
+    Stmt, StructStmt, UniformStmt, VarDeclStmt, WhileStmt, YieldStmt,
+};
+use crate::scope::ast::ty::{
+    ArrayType, BuiltinRef, PrimitiveRef, StructDef, StructRef, TupleDef, Type,
+};
 use crate::token::TokCtx;
 
 pub trait ITokenHolder {
@@ -239,11 +250,17 @@ impl ITokenHolder for BlockStmt {
 
 impl ITokenHolder for CompoundStmt {
     fn head(&self) -> TokCtx {
-        self.components.first().map(|a| a.head()).unwrap_or(TokCtx::empty())
+        self.components
+            .first()
+            .map(|a| a.head())
+            .unwrap_or(TokCtx::empty())
     }
 
     fn tail(&self) -> TokCtx {
-        self.components.last().map(|a| a.head()).unwrap_or(TokCtx::empty())
+        self.components
+            .last()
+            .map(|a| a.head())
+            .unwrap_or(TokCtx::empty())
     }
 }
 

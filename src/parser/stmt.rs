@@ -1,29 +1,31 @@
-use crate::parser::ast::stmt::{BlockStmt, BreakStmt, CompoundStmt, ContinueStmt, ExprStmt, ExtensionStmt, ForStmt, IfStmt, InputStmt, MethodDeclStmt, MethodParamDecl, OutputStmt, ProvideStmt, PushConstantsStmt, ReturnStmt, SemiStmt, Stmt, StructField, StructStmt, UniformStmt, UniformType, VarDeclStmt, WhileStmt, YieldStmt};
+use crate::parser::Parser;
+use crate::parser::ast::stmt::{
+    BlockStmt, BreakStmt, CompoundStmt, ContinueStmt, ExprStmt, ExtensionStmt, ForStmt, IfStmt,
+    InputStmt, MethodDeclStmt, MethodParamDecl, OutputStmt, ProvideStmt, PushConstantsStmt,
+    ReturnStmt, SemiStmt, Stmt, StructField, StructStmt, UniformStmt, UniformType, VarDeclStmt,
+    WhileStmt, YieldStmt,
+};
 use crate::parser::ast::ty::Type;
+use crate::parser::ast::{IncludeFlavour, IncludeStmt};
+use crate::parser::err::ParseErrType;
 use crate::parser::err::TokenExpectation::*;
 use crate::parser::mods::{ModRule, Modifier, ModsUsage};
-use crate::parser::Parser;
+use crate::parser::types::DefaultRuleset;
 use crate::token::{Keyword, Operator, TokCtx, TokenType};
-use crate::{parser, Te, T, critical_error};
+use crate::{T, Te, critical_error, parser};
 use mvutils::enum_val;
-use crate::parser::ast::{IncludeFlavour, IncludeStmt};
-use crate::parser::err::{ParseErrType};
-use crate::parser::types::{DefaultRuleset};
 
 impl<I: Iterator<Item = char>> Parser<I> {
     pub fn parse_stmt(&mut self, allow_include: bool) -> parser::Result<Stmt> {
         let token = self.unwrap_peek()?;
 
         match token.ty {
-            TokenType::Semi => {
-                Ok(SemiStmt { semi_tkn: self.expect_semi()?.ctx }.into())
+            TokenType::Semi => Ok(SemiStmt {
+                semi_tkn: self.expect_semi()?.ctx,
             }
-            TokenType::Keyword(kw) => {
-                Ok(self.parse_keyword(kw, allow_include)?)
-            }
-            TokenType::LBrace => {
-                Ok(self.parse_block()?.into())
-            }
+            .into()),
+            TokenType::Keyword(kw) => Ok(self.parse_keyword(kw, allow_include)?),
+            TokenType::LBrace => Ok(self.parse_block()?.into()),
             TokenType::Ident(s) if allow_include && s == "#include" => {
                 let include = self.unwrap_next()?;
                 self.expect_next_raw(vec![' '])?;
@@ -31,10 +33,13 @@ impl<I: Iterator<Item = char>> Parser<I> {
                 let (flavour, end) = match open {
                     '<' => (IncludeFlavour::Includes, '>'),
                     '"' => (IncludeFlavour::Local, '"'),
-                    _ => critical_error!()
+                    _ => critical_error!(),
                 };
 
-                let (path, tkn) = self.tokens.next_import(end).map_err(|e| self.token_err(ParseErrType::TokenizerErr(e), include.clone()))?;
+                let (path, tkn) = self
+                    .tokens
+                    .next_import(end)
+                    .map_err(|e| self.token_err(ParseErrType::TokenizerErr(e), include.clone()))?;
                 let close_tkn = self.expect_next_raw(vec!['"', '>'])?.1;
                 Ok(Stmt::Include(IncludeStmt {
                     include_tkn: include.ctx,
@@ -50,12 +55,11 @@ impl<I: Iterator<Item = char>> Parser<I> {
     }
 
     pub fn parse_expr_stmt(&mut self) -> parser::Result<Stmt> {
-        Ok(
-            ExprStmt {
-                expr: self.parse_expr()?,
-                semi_tkn: self.expect_semi()?.ctx,
-            }.into()
-        )
+        Ok(ExprStmt {
+            expr: self.parse_expr()?,
+            semi_tkn: self.expect_semi()?.ctx,
+        }
+        .into())
     }
 
     pub fn parse_keyword(&mut self, keyword: Keyword, top_level: bool) -> parser::Result<Stmt> {
@@ -69,7 +73,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
             Keyword::Pure => {
                 let pure = Some(self.unwrap_next()?.ctx);
                 self.parse_method_decl(pure)
-            },
+            }
             Keyword::Fn => self.parse_method_decl(None),
             Keyword::Struct => self.parse_struct(DefaultRuleset::default()),
             Keyword::Let => self.parse_var_decl(false),
@@ -92,7 +96,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
                 Err(self.token_err_with_hint(
                     ParseErrType::UnconstrainedUnexpectedToken(TokenType::Keyword(keyword)),
                     tk,
-                    format!("Keyword `{keyword}` not allowed here! Try reading the documentation.")
+                    format!("Keyword `{keyword}` not allowed here! Try reading the documentation."),
                 ))
             }
         }
@@ -104,13 +108,12 @@ impl<I: Iterator<Item = char>> Parser<I> {
         let expr = self.parse_expr()?;
 
         let semi_tkn = self.expect_semi()?.ctx;
-        Ok(
-            YieldStmt {
-                yield_tkn,
-                expr,
-                semi_tkn
-            }.into()
-        )
+        Ok(YieldStmt {
+            yield_tkn,
+            expr,
+            semi_tkn,
+        }
+        .into())
     }
 
     pub fn parse_while(&mut self) -> parser::Result<Stmt> {
@@ -118,63 +121,61 @@ impl<I: Iterator<Item = char>> Parser<I> {
         let l_paren = self.expect_next(Te!('('))?.ctx;
 
         let cond = self.parse_expr()?;
-        
+
         let r_paren = self.expect_next(Te!(')'))?.ctx;
-        
+
         let block = self.parse_block_or_stmt()?;
-        
-        Ok(
-            WhileStmt {
-                while_tkn,
-                l_paren,
-                cond,
-                r_paren,
-                block
-            }.into()
-        )
+
+        Ok(WhileStmt {
+            while_tkn,
+            l_paren,
+            cond,
+            r_paren,
+            block,
+        }
+        .into())
     }
 
     pub fn parse_for(&mut self) -> parser::Result<Stmt> {
         let for_tkn = self.expect_next(Te!(for))?.ctx;
         let l_paren = self.expect_next(Te!('('))?.ctx;
-        
+
         let mut start_cond = None;
         if !self.check_next(Te!(;))? {
             start_cond = Some(self.parse_expr()?);
         }
-        
+
         let semi1_tkn = self.expect_semi()?.ctx;
-        
+
         let mut cond = None;
         if !self.check_next(Te!(;))? {
             cond = Some(self.parse_expr()?);
         }
-        
+
         let semi2_tkn = self.expect_semi()?.ctx;
 
         let mut after_run = None;
         if !self.check_next(Te!(')'))? {
             after_run = Some(self.parse_expr()?);
         }
-        
+
         let r_paren = self.expect_next(Te!(')'))?.ctx;
-        
+
         let block = self.parse_block_or_stmt()?;
-        
-        Ok(
-            ForStmt {
-                for_tkn,
-                l_paren,
-                start_cond,
-                semi1_tkn,
-                cond,
-                semi2_tkn,
-                after_run,
-                r_paren,
-                block,
-                fut_scope: None,
-            }.into()
-        )
+
+        Ok(ForStmt {
+            for_tkn,
+            l_paren,
+            start_cond,
+            semi1_tkn,
+            cond,
+            semi2_tkn,
+            after_run,
+            r_paren,
+            block,
+            fut_scope: None,
+        }
+        .into())
     }
 
     pub fn parse_if(&mut self) -> parser::Result<Stmt> {
@@ -192,19 +193,18 @@ impl<I: Iterator<Item = char>> Parser<I> {
             else_branch = Some(self.parse_block_or_stmt()?);
         }
 
-        Ok(
-            IfStmt {
-                if_tkn,
-                l_paren,
-                cond,
-                r_paren,
-                branch,
-                else_tkn,
-                else_branch
-            }.into()
-        )
+        Ok(IfStmt {
+            if_tkn,
+            l_paren,
+            cond,
+            r_paren,
+            branch,
+            else_tkn,
+            else_branch,
+        }
+        .into())
     }
-    
+
     pub fn parse_block_or_stmt(&mut self) -> parser::Result<Box<Stmt>> {
         let stmt;
         if self.check_next(Te!('{'))? {
@@ -219,21 +219,19 @@ impl<I: Iterator<Item = char>> Parser<I> {
         let return_tkn = self.expect_next(Te!(return))?.ctx;
 
         if self.check_next(Te![;])? {
-            Ok(
-                ReturnStmt {
-                    return_tkn,
-                    expr: None,
-                    semi_tkn: self.expect_semi()?.ctx
-                }.into()
-            )
+            Ok(ReturnStmt {
+                return_tkn,
+                expr: None,
+                semi_tkn: self.expect_semi()?.ctx,
+            }
+            .into())
         } else {
-            Ok(
-                ReturnStmt {
-                    return_tkn,
-                    expr: Some(self.parse_expr()?),
-                    semi_tkn: self.expect_semi()?.ctx
-                }.into()
-            )
+            Ok(ReturnStmt {
+                return_tkn,
+                expr: Some(self.parse_expr()?),
+                semi_tkn: self.expect_semi()?.ctx,
+            }
+            .into())
         }
     }
 
@@ -255,9 +253,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
             init = Some(self.parse_expr()?)
         }
 
-        let mut compound = CompoundStmt {
-            components: vec![],
-        };
+        let mut compound = CompoundStmt { components: vec![] };
 
         let semi_tkn = self.expect_semi()?.ctx;
 
@@ -275,7 +271,8 @@ impl<I: Iterator<Item = char>> Parser<I> {
                         cnst: true,
 
                         symbol_id: None,
-                    }.into()
+                    }
+                    .into(),
                 );
             }
         } else {
@@ -292,7 +289,8 @@ impl<I: Iterator<Item = char>> Parser<I> {
                         cnst: false,
 
                         symbol_id: None,
-                    }.into()
+                    }
+                    .into(),
                 );
             }
         }
@@ -311,7 +309,8 @@ impl<I: Iterator<Item = char>> Parser<I> {
             value_tkn: value.ctx,
             extension,
             extension_tkn,
-        }.into())
+        }
+        .into())
     }
 
     pub fn parse_push_constants(&mut self) -> parser::Result<Stmt> {
@@ -326,8 +325,9 @@ impl<I: Iterator<Item = char>> Parser<I> {
             name,
             colon_tkn: ntd.colon_tk.expect("needs type"),
             ty,
-            semi_tkn: self.expect_semi()?.ctx
-        }.into())
+            semi_tkn: self.expect_semi()?.ctx,
+        }
+        .into())
     }
 
     pub fn parse_uniform_decl(&mut self) -> parser::Result<Stmt> {
@@ -339,14 +339,23 @@ impl<I: Iterator<Item = char>> Parser<I> {
 
         let binding_tkn = self.expect_ident_exact("binding")?;
         let binding_eq_tkn = self.expect_next(Te!(=))?.ctx;
-        let (binding, binding_lit_tkn) =  self.expect_non_negative_int()?;
+        let (binding, binding_lit_tkn) = self.expect_non_negative_int()?;
 
         let mods = self.parse_mods()?;
 
         let ssbo = self.check_next(Te!(buffer))?;
-        if ssbo { self.unwrap_next()?; }
+        if ssbo {
+            self.unwrap_next()?;
+        }
 
-        let ntd = self.parse_name_type_def_single(true, if ssbo { DefaultRuleset::Full } else { DefaultRuleset::PartialStrong })?;
+        let ntd = self.parse_name_type_def_single(
+            true,
+            if ssbo {
+                DefaultRuleset::Full
+            } else {
+                DefaultRuleset::PartialStrong
+            },
+        )?;
         let name = ntd.name;
         let ty = ntd.ty.unwrap();
 
@@ -354,90 +363,96 @@ impl<I: Iterator<Item = char>> Parser<I> {
 
         if ssbo {
             let usage = ModsUsage::default()
-                .with_rule("packing_type", ModRule::EitherOr(vec![Modifier::STD140, Modifier::STD430]))
-                .with_rule("access", ModRule::EitherOr(vec![Modifier::Readonly, Modifier::Writeonly]))
+                .with_rule(
+                    "packing_type",
+                    ModRule::EitherOr(vec![Modifier::STD140, Modifier::STD430]),
+                )
+                .with_rule(
+                    "access",
+                    ModRule::EitherOr(vec![Modifier::Readonly, Modifier::Writeonly]),
+                )
                 .with_rule("static", ModRule::OnceOr(Modifier::Static))
                 .allow_static();
 
             let resolved = self.validate_mods(mods, usage)?;
-            Ok(
-                UniformStmt {
-                    uniform_tkn,
-                    name,
-                    colon_tkn: ntd.colon_tk.expect("needs type"),
-                    ty,
+            Ok(UniformStmt {
+                uniform_tkn,
+                name,
+                colon_tkn: ntd.colon_tk.expect("needs type"),
+                ty,
 
-                    set_tkn: set_tkn.tkn,
-                    set_eq_tkn,
-                    set_lit_tkn,
-                    set,
+                set_tkn: set_tkn.tkn,
+                set_eq_tkn,
+                set_lit_tkn,
+                set,
 
-                    binding_tkn: binding_tkn.tkn,
-                    binding_eq_tkn,
-                    binding_lit_tkn,
-                    binding,
+                binding_tkn: binding_tkn.tkn,
+                binding_eq_tkn,
+                binding_lit_tkn,
+                binding,
 
-                    mods: resolved,
+                mods: resolved,
 
-                    uniform_type: UniformType::SSBO,
-                    semi_tkn
-                }.into()
-            )
+                uniform_type: UniformType::SSBO,
+                semi_tkn,
+            }
+            .into())
         } else if let Type::StructDef(_) = ty {
             let usage = ModsUsage::default()
-                .with_rule("packing_type", ModRule::EitherOr(vec![Modifier::STD140, Modifier::STD430]))
+                .with_rule(
+                    "packing_type",
+                    ModRule::EitherOr(vec![Modifier::STD140, Modifier::STD430]),
+                )
                 .with_rule("static", ModRule::OnceOr(Modifier::Static))
                 .allow_static();
 
             let resolved = self.validate_mods(mods, usage)?;
-            Ok(
-                UniformStmt {
-                    uniform_tkn,
-                    name,
-                    colon_tkn: ntd.colon_tk.expect("needs type"),
-                    ty,
+            Ok(UniformStmt {
+                uniform_tkn,
+                name,
+                colon_tkn: ntd.colon_tk.expect("needs type"),
+                ty,
 
-                    set_tkn: set_tkn.tkn,
-                    set_eq_tkn,
-                    set_lit_tkn,
-                    set,
+                set_tkn: set_tkn.tkn,
+                set_eq_tkn,
+                set_lit_tkn,
+                set,
 
-                    binding_tkn: binding_tkn.tkn,
-                    binding_eq_tkn,
-                    binding_lit_tkn,
-                    binding,
+                binding_tkn: binding_tkn.tkn,
+                binding_eq_tkn,
+                binding_lit_tkn,
+                binding,
 
-                    mods: resolved,
+                mods: resolved,
 
-                    uniform_type: UniformType::UBO,
-                    semi_tkn
-                }.into()
-            )
+                uniform_type: UniformType::UBO,
+                semi_tkn,
+            }
+            .into())
         } else {
             let resolved = self.validate_mods(mods, ModsUsage::default())?;
-            Ok(
-                UniformStmt {
-                    uniform_tkn,
-                    name,
-                    colon_tkn: ntd.colon_tk.expect("needs type"),
-                    ty,
+            Ok(UniformStmt {
+                uniform_tkn,
+                name,
+                colon_tkn: ntd.colon_tk.expect("needs type"),
+                ty,
 
-                    set_tkn: set_tkn.tkn,
-                    set_eq_tkn,
-                    set_lit_tkn,
-                    set,
+                set_tkn: set_tkn.tkn,
+                set_eq_tkn,
+                set_lit_tkn,
+                set,
 
-                    binding_tkn: binding_tkn.tkn,
-                    binding_eq_tkn,
-                    binding_lit_tkn,
-                    binding,
+                binding_tkn: binding_tkn.tkn,
+                binding_eq_tkn,
+                binding_lit_tkn,
+                binding,
 
-                    mods: resolved,
+                mods: resolved,
 
-                    uniform_type: UniformType::Uniform,
-                    semi_tkn
-                }.into()
-            )
+                uniform_type: UniformType::Uniform,
+                semi_tkn,
+            }
+            .into())
         }
     }
 
@@ -451,7 +466,11 @@ impl<I: Iterator<Item = char>> Parser<I> {
 
         let mut next = self.unwrap_peek()?;
         while next.ty != TokenType::RParen {
-            let param = self.parse_name_type_def(true, DefaultRuleset::default(), false)?.into_iter().next().unwrap();
+            let param = self
+                .parse_name_type_def(true, DefaultRuleset::default(), false)?
+                .into_iter()
+                .next()
+                .unwrap();
 
             next = self.unwrap_peek()?;
             let mut comma = None;
@@ -461,14 +480,12 @@ impl<I: Iterator<Item = char>> Parser<I> {
                 comma = Some(next.ctx)
             }
 
-            params.push(
-                MethodParamDecl {
-                    name: param.name,
-                    colon_tkn: param.colon_tk.expect("requires type"),
-                    ty: param.ty.expect("requires type"),
-                    comma_tkn: comma
-                }
-            );
+            params.push(MethodParamDecl {
+                name: param.name,
+                colon_tkn: param.colon_tk.expect("requires type"),
+                ty: param.ty.expect("requires type"),
+                comma_tkn: comma,
+            });
         }
 
         let r_paren = self.expect_next(Te!(')'))?.ctx;
@@ -482,21 +499,20 @@ impl<I: Iterator<Item = char>> Parser<I> {
         }
 
         let block = self.parse_block()?;
-        Ok(
-            MethodDeclStmt {
-                fn_tkn,
-                name,
-                l_paren,
-                params,
-                r_paren,
-                arrow_tkn,
-                return_type,
-                pure,
-                block: Box::new(block.into()),
-                symbol_id: None,
-                fut_scope: None,
-            }.into()
-        )
+        Ok(MethodDeclStmt {
+            fn_tkn,
+            name,
+            l_paren,
+            params,
+            r_paren,
+            arrow_tkn,
+            return_type,
+            pure,
+            block: Box::new(block.into()),
+            symbol_id: None,
+            fut_scope: None,
+        }
+        .into())
     }
 
     pub fn parse_block(&mut self) -> parser::Result<BlockStmt> {
@@ -510,29 +526,26 @@ impl<I: Iterator<Item = char>> Parser<I> {
 
         let r_brace = self.expect_next(Te!('}'))?.ctx;
 
-        Ok(
-            BlockStmt {
-                l_brace,
-                stmts: block,
-                r_brace,
-                fut_scope: None,
-            }
-        )
+        Ok(BlockStmt {
+            l_brace,
+            stmts: block,
+            r_brace,
+            fut_scope: None,
+        })
     }
 
     pub fn parse_shader_output(&mut self) -> parser::Result<Stmt> {
         let output_tkn = self.expect_next(Te!(output))?.ctx;
         let ntd = self.parse_name_type_def_single(true, DefaultRuleset::default())?;
 
-        Ok(
-            OutputStmt {
-                output_tkn,
-                ty: ntd.ty.expect("needs type"),
-                colon_tkn: ntd.colon_tk.expect("needs type"),
-                name: ntd.name,
-                semi_tkn: self.expect_semi()?.ctx,
-            }.into()
-        )
+        Ok(OutputStmt {
+            output_tkn,
+            ty: ntd.ty.expect("needs type"),
+            colon_tkn: ntd.colon_tk.expect("needs type"),
+            name: ntd.name,
+            semi_tkn: self.expect_semi()?.ctx,
+        }
+        .into())
     }
 
     pub fn parse_shader_input(&mut self, provide: bool) -> parser::Result<Stmt> {
@@ -543,23 +556,30 @@ impl<I: Iterator<Item = char>> Parser<I> {
         let name = ntd.name;
         let ty = ntd.ty.unwrap();
 
-        let res = self.validate_mods(mods, ModsUsage::default()
-            .with_rule("interpolation", ModRule::EitherOr(vec![Modifier::Flat, Modifier::Smooth, Modifier::Noperspective]))
+        let res = self.validate_mods(
+            mods,
+            ModsUsage::default().with_rule(
+                "interpolation",
+                ModRule::EitherOr(vec![
+                    Modifier::Flat,
+                    Modifier::Smooth,
+                    Modifier::Noperspective,
+                ]),
+            ),
         )?;
 
         let semi_tkn = self.expect_semi()?.ctx;
 
         if provide {
-            Ok(
-                ProvideStmt {
-                    provide_tkn: tkn,
-                    ty,
-                    colon_tkn: ntd.colon_tk.expect("needs type"),
-                    name,
-                    mods: res,
-                    semi_tkn
-                }.into()
-            )
+            Ok(ProvideStmt {
+                provide_tkn: tkn,
+                ty,
+                colon_tkn: ntd.colon_tk.expect("needs type"),
+                name,
+                mods: res,
+                semi_tkn,
+            }
+            .into())
         } else {
             Ok(InputStmt {
                 input_tkn: tkn,
@@ -567,8 +587,9 @@ impl<I: Iterator<Item = char>> Parser<I> {
                 colon_tkn: ntd.colon_tk.expect("needs type"),
                 name,
                 mods: res,
-                semi_tkn
-            }.into())
+                semi_tkn,
+            }
+            .into())
         }
     }
 
@@ -601,7 +622,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
                             name: ntd.name,
                             colon_tkn: ntd.colon_tk.expect("needs_type is on"),
                             ty,
-                            semi_tkn: semi.ctx.clone()
+                            semi_tkn: semi.ctx.clone(),
                         };
                         fields.push(field);
                     }
@@ -620,6 +641,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
             brace2_tkn: brack2.ctx,
             symbol_id: None,
             fut_scope: None,
-        }.into())
+        }
+        .into())
     }
 }

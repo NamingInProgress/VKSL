@@ -1,7 +1,7 @@
 use crate::token;
 use crate::token::Operator::*;
 use crate::token::TokenType::*;
-use crate::token::{Token, TokCtx, TokCtxInner};
+use crate::token::{TokCtx, TokCtxInner, Token};
 use itertools::PeekNth;
 use std::collections::VecDeque;
 use std::fmt::{Debug, Display, Formatter};
@@ -107,7 +107,8 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
                 merged_hist: None,
                 merged_start: None,
                 merged_end: None,
-            }.into();
+            }
+            .into();
             return Some(Ok(t));
         }
 
@@ -329,7 +330,8 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
                                     merged_hist: None,
                                     merged_start: None,
                                     merged_end: None,
-                                }.into(),
+                                }
+                                .into(),
                             }));
                         }
                         c = self.inc()?;
@@ -438,7 +440,9 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
                 let c = self.src.peek_nth(i);
                 if let Some(c) = c {
                     future.push(*c);
-                } else { break; }
+                } else {
+                    break;
+                }
             }
 
             return Some(Ok(Token {
@@ -455,7 +459,8 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
                     merged_hist: None,
                     merged_start: None,
                     merged_end: None,
-                }.into(),
+                }
+                .into(),
             }));
         }
     }
@@ -485,7 +490,8 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
             merged_hist: None,
             merged_start: None,
             merged_end: None,
-        }.into()
+        }
+        .into()
     }
 
     pub fn next_raw(&mut self) -> std::result::Result<(char, TokCtx), TokenErr> {
@@ -495,13 +501,14 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
         self.start_pos = start_pos;
         self.global_start_pos = global_start_pos;
 
-
         let mut future = String::with_capacity(FUTURE_CAP);
         for i in 0..FUTURE_CAP {
             let c = self.src.peek_nth(i);
             if let Some(c) = c {
                 future.push(*c);
-            } else { break; }
+            } else {
+                break;
+            }
         }
 
         let ctx = TokCtxInner {
@@ -516,7 +523,8 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
             merged_hist: None,
             merged_start: None,
             merged_end: None,
-        }.into();
+        }
+        .into();
 
         Ok((c, ctx))
     }
@@ -531,14 +539,14 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
         let mut buf = c.to_string();
 
         loop {
-           match self.peek() {
-               None => return Err(TokenErr::EOF),
-               Some(c) if c == end => break,
-               Some(c) => {
-                   buf.push(c);
-                   self.inc().ok_or(TokenErr::EOF)?;
-               }
-           }
+            match self.peek() {
+                None => return Err(TokenErr::EOF),
+                Some(c) if c == end => break,
+                Some(c) => {
+                    buf.push(c);
+                    self.inc().ok_or(TokenErr::EOF)?;
+                }
+            }
         }
 
         let mut future = String::with_capacity(FUTURE_CAP);
@@ -546,7 +554,9 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
             let c = self.src.peek_nth(i);
             if let Some(c) = c {
                 future.push(*c);
-            } else { break; }
+            } else {
+                break;
+            }
         }
 
         let ctx = TokCtxInner {
@@ -561,7 +571,8 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
             merged_hist: None,
             merged_start: None,
             merged_end: None,
-        }.into();
+        }
+        .into();
 
         Ok((buf, ctx))
     }
@@ -576,7 +587,33 @@ impl<I: Iterator<Item = char>> Tokenizer<I> {
                 }
         } else {
             // pray this works, but it should be pretty solid
-            !(n.is_whitespace() || matches!(n, '(' | ')' | '{' | '}' | '[' | ']' | ',' | ';' | ':' | '?' | '.' | '+' | '-' | '*' | '/' | '%' | '<' | '>' | '!' | '=' | '|' | '&' | '^' | '~'))
+            !(n.is_whitespace()
+                || matches!(
+                    n,
+                    '(' | ')'
+                        | '{'
+                        | '}'
+                        | '['
+                        | ']'
+                        | ','
+                        | ';'
+                        | ':'
+                        | '?'
+                        | '.'
+                        | '+'
+                        | '-'
+                        | '*'
+                        | '/'
+                        | '%'
+                        | '<'
+                        | '>'
+                        | '!'
+                        | '='
+                        | '|'
+                        | '&'
+                        | '^'
+                        | '~'
+                ))
             // matches!(n, '_' | '$' | 'e' | '\'') || n.is_alphanumeric()
         }
     }

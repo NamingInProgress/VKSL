@@ -6,10 +6,10 @@ pub mod expr;
 pub mod stmt;
 pub mod ty;
 
+use crate::scope::SymbolName;
 pub use expr::*;
 pub use stmt::*;
 pub use ty::*;
-use crate::scope::SymbolName;
 
 pub type Ast = Vec<Stmt>;
 
@@ -27,7 +27,7 @@ impl Display for Ident {
 
 impl Deref for Ident {
     type Target = String;
-    
+
     fn deref(&self) -> &Self::Target {
         &self.val
     }

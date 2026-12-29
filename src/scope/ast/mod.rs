@@ -1,16 +1,16 @@
-use enum_dispatch::enum_dispatch;
-use crate::{parser, token};
 use crate::parser::ast::{PrimitivePrimitiveType, PrimitiveType};
 use crate::parser::err::ParseErrType;
+use crate::scope::SymbolId;
 use crate::scope::ast::stmt::Stmt;
 use crate::scope::ast::ty::{ArrayType, PrimitiveRef, StructRef, Type};
-use crate::scope::SymbolId;
 use crate::token::TokCtx;
+use crate::{parser, token};
+use enum_dispatch::enum_dispatch;
 
-pub mod ty;
 pub mod expr;
 pub mod stmt;
 pub mod tokens;
+pub mod ty;
 
 pub type Ast = Vec<Stmt>;
 
@@ -18,7 +18,7 @@ pub type Ast = Vec<Stmt>;
 pub struct Ident {
     pub val: String,
     pub tkn: TokCtx,
-    pub symbol: SymbolId
+    pub symbol: SymbolId,
 }
 
 impl Ident {
@@ -29,7 +29,7 @@ impl Ident {
             symbol,
         }
     }
-    
+
     pub fn plain(old: parser::ast::Ident) -> Self {
         Self {
             val: old.val,
@@ -102,7 +102,6 @@ pub enum Literal {
         items: Vec<(String, Literal)>,
         ty: Box<Type>,
     },
-
 }
 
 impl PartialEq for Literal {
@@ -124,44 +123,10 @@ impl PartialEq for Literal {
         }
 
         lit_eq!(
-            BoolLit,
-            IntLit,
-            UIntLit,
-            FloatLit,
-            DoubleLit,
-            Vec2,
-            Vec3,
-            Vec4,
-            IVec2,
-            IVec3,
-            IVec4,
-            BVec2,
-            BVec3,
-            BVec4,
-            DVec2,
-            DVec3,
-            DVec4,
-            UVec2,
-            UVec3,
-            UVec4,
-            Mat2,
-            Mat3,
-            Mat4,
-            Mat2x3,
-            Mat2x4,
-            Mat3x2,
-            Mat3x4,
-            Mat4x2,
-            Mat4x3,
-            DMat2,
-            DMat3,
-            DMat4,
-            DMat2x3,
-            DMat2x4,
-            DMat3x2,
-            DMat3x4,
-            DMat4x2,
-            DMat4x3
+            BoolLit, IntLit, UIntLit, FloatLit, DoubleLit, Vec2, Vec3, Vec4, IVec2, IVec3, IVec4,
+            BVec2, BVec3, BVec4, DVec2, DVec3, DVec4, UVec2, UVec3, UVec4, Mat2, Mat3, Mat4,
+            Mat2x3, Mat2x4, Mat3x2, Mat3x4, Mat4x2, Mat4x3, DMat2, DMat3, DMat4, DMat2x3, DMat2x4,
+            DMat3x2, DMat3x4, DMat4x2, DMat4x3
         )
     }
 }
@@ -228,18 +193,41 @@ impl Literal {
     }
 
     pub fn is_swizzleable(&self) -> bool {
-        matches!(self,
-            Literal::Vec2(_) | Literal::Vec3(_) | Literal::Vec4(_) |
-            Literal::IVec2(_) | Literal::IVec3(_) | Literal::IVec4(_) |
-            Literal::BVec2(_) | Literal::BVec3(_) | Literal::BVec4(_) |
-            Literal::DVec2(_) | Literal::DVec3(_) | Literal::DVec4(_) |
-            Literal::UVec2(_) | Literal::UVec3(_) | Literal::UVec4(_) |
-            Literal::Mat2(_) | Literal::Mat3(_) | Literal::Mat4(_) |
-            Literal::Mat2x3(_) | Literal::Mat2x4(_) | Literal::Mat3x2(_) |
-            Literal::Mat3x4(_) | Literal::Mat4x2(_) | Literal::Mat4x3(_) |
-            Literal::DMat2(_) | Literal::DMat3(_) | Literal::DMat4(_) |
-            Literal::DMat2x3(_) | Literal::DMat2x4(_) | Literal::DMat3x2(_) |
-            Literal::DMat3x4(_) | Literal::DMat4x2(_) | Literal::DMat4x3(_)
+        matches!(
+            self,
+            Literal::Vec2(_)
+                | Literal::Vec3(_)
+                | Literal::Vec4(_)
+                | Literal::IVec2(_)
+                | Literal::IVec3(_)
+                | Literal::IVec4(_)
+                | Literal::BVec2(_)
+                | Literal::BVec3(_)
+                | Literal::BVec4(_)
+                | Literal::DVec2(_)
+                | Literal::DVec3(_)
+                | Literal::DVec4(_)
+                | Literal::UVec2(_)
+                | Literal::UVec3(_)
+                | Literal::UVec4(_)
+                | Literal::Mat2(_)
+                | Literal::Mat3(_)
+                | Literal::Mat4(_)
+                | Literal::Mat2x3(_)
+                | Literal::Mat2x4(_)
+                | Literal::Mat3x2(_)
+                | Literal::Mat3x4(_)
+                | Literal::Mat4x2(_)
+                | Literal::Mat4x3(_)
+                | Literal::DMat2(_)
+                | Literal::DMat3(_)
+                | Literal::DMat4(_)
+                | Literal::DMat2x3(_)
+                | Literal::DMat2x4(_)
+                | Literal::DMat3x2(_)
+                | Literal::DMat3x4(_)
+                | Literal::DMat4x2(_)
+                | Literal::DMat4x3(_)
         )
     }
 
@@ -258,16 +246,21 @@ impl Literal {
                     1 => Literal::$v1(value[parts[0]]),
                     2 => Literal::$v2([value[parts[0]], value[parts[1]]]),
                     3 => Literal::$v3([value[parts[0]], value[parts[1]], value[parts[2]]]),
-                    4 => Literal::$v4([value[parts[0]], value[parts[1]], value[parts[2]], value[parts[3]]]),
+                    4 => Literal::$v4([
+                        value[parts[0]],
+                        value[parts[1]],
+                        value[parts[2]],
+                        value[parts[3]],
+                    ]),
                     _ => unreachable!(),
                 })
             }};
         }
 
         match self {
-            Literal::Vec2(v)  => swizzle!(*v, 2, FloatLit, Vec2, Vec3, Vec4),
-            Literal::Vec3(v)  => swizzle!(*v, 3, FloatLit, Vec2, Vec3, Vec4),
-            Literal::Vec4(v)  => swizzle!(*v, 4, FloatLit, Vec2, Vec3, Vec4),
+            Literal::Vec2(v) => swizzle!(*v, 2, FloatLit, Vec2, Vec3, Vec4),
+            Literal::Vec3(v) => swizzle!(*v, 3, FloatLit, Vec2, Vec3, Vec4),
+            Literal::Vec4(v) => swizzle!(*v, 4, FloatLit, Vec2, Vec3, Vec4),
 
             Literal::IVec2(v) => swizzle!(*v, 2, IntLit, IVec2, IVec3, IVec4),
             Literal::IVec3(v) => swizzle!(*v, 3, IntLit, IVec2, IVec3, IVec4),
@@ -305,112 +298,153 @@ impl Literal {
             Literal::DMat4x2(v) => swizzle!(*v, 2, DVec4, DMat4x2, DMat4x3, DMat4),
             Literal::DMat4x3(v) => swizzle!(*v, 3, DVec4, DMat4x2, DMat4x3, DMat4),
 
-            _ => unreachable!()
+            _ => unreachable!(),
         }
     }
 
     pub fn max_swizzle_size(&self) -> usize {
         match self {
-            Literal::Vec2(_) |
-            Literal::IVec2(_) |
-            Literal::BVec2(_) |
-            Literal::DVec2(_) |
-            Literal::UVec2(_) |
-            Literal::Mat2(_) |
-            Literal::Mat3x2(_) |
-            Literal::Mat4x2(_) |
-            Literal::DMat2(_) |
-            Literal::DMat3x2(_) |
-            Literal::DMat4x2(_) => 2,
+            Literal::Vec2(_)
+            | Literal::IVec2(_)
+            | Literal::BVec2(_)
+            | Literal::DVec2(_)
+            | Literal::UVec2(_)
+            | Literal::Mat2(_)
+            | Literal::Mat3x2(_)
+            | Literal::Mat4x2(_)
+            | Literal::DMat2(_)
+            | Literal::DMat3x2(_)
+            | Literal::DMat4x2(_) => 2,
 
-            Literal::Vec3(_) |
-            Literal::IVec3(_) |
-            Literal::BVec3(_) |
-            Literal::DVec3(_) |
-            Literal::UVec3(_) |
-            Literal::Mat3(_) |
-            Literal::Mat2x3(_) |
-            Literal::Mat4x3(_) |
-            Literal::DMat3(_) |
-            Literal::DMat2x3(_) |
-            Literal::DMat4x3(_) => 3,
+            Literal::Vec3(_)
+            | Literal::IVec3(_)
+            | Literal::BVec3(_)
+            | Literal::DVec3(_)
+            | Literal::UVec3(_)
+            | Literal::Mat3(_)
+            | Literal::Mat2x3(_)
+            | Literal::Mat4x3(_)
+            | Literal::DMat3(_)
+            | Literal::DMat2x3(_)
+            | Literal::DMat4x3(_) => 3,
 
-            Literal::Vec4(_) |
-            Literal::IVec4(_) |
-            Literal::BVec4(_) |
-            Literal::DVec4(_) |
-            Literal::UVec4(_) |
-            Literal::Mat4(_) |
-            Literal::Mat2x4(_) |
-            Literal::Mat3x4(_) |
-            Literal::DMat4(_) |
-            Literal::DMat2x4(_) |
-            Literal::DMat3x4(_) => 4,
+            Literal::Vec4(_)
+            | Literal::IVec4(_)
+            | Literal::BVec4(_)
+            | Literal::DVec4(_)
+            | Literal::UVec4(_)
+            | Literal::Mat4(_)
+            | Literal::Mat2x4(_)
+            | Literal::Mat3x4(_)
+            | Literal::DMat4(_)
+            | Literal::DMat2x4(_)
+            | Literal::DMat3x4(_) => 4,
 
-            _ => unreachable!()
+            _ => unreachable!(),
         }
     }
 
     pub fn single_vec_size(&self) -> Option<usize> {
         match self {
-            Literal::FloatLit(_) |
-            Literal::IntLit(_) |
-            Literal::BoolLit(_) |
-            Literal::DoubleLit(_) |
-            Literal::UIntLit(_) => Some(1),
+            Literal::FloatLit(_)
+            | Literal::IntLit(_)
+            | Literal::BoolLit(_)
+            | Literal::DoubleLit(_)
+            | Literal::UIntLit(_) => Some(1),
 
-            Literal::Vec2(_) |
-            Literal::IVec2(_) |
-            Literal::BVec2(_) |
-            Literal::DVec2(_) |
-            Literal::UVec2(_) => Some(2),
+            Literal::Vec2(_)
+            | Literal::IVec2(_)
+            | Literal::BVec2(_)
+            | Literal::DVec2(_)
+            | Literal::UVec2(_) => Some(2),
 
-            Literal::Vec3(_) |
-            Literal::IVec3(_) |
-            Literal::BVec3(_) |
-            Literal::DVec3(_) |
-            Literal::UVec3(_) => Some(3),
+            Literal::Vec3(_)
+            | Literal::IVec3(_)
+            | Literal::BVec3(_)
+            | Literal::DVec3(_)
+            | Literal::UVec3(_) => Some(3),
 
-            Literal::Vec4(_) |
-            Literal::IVec4(_) |
-            Literal::BVec4(_) |
-            Literal::DVec4(_) |
-            Literal::UVec4(_) => Some(4),
+            Literal::Vec4(_)
+            | Literal::IVec4(_)
+            | Literal::BVec4(_)
+            | Literal::DVec4(_)
+            | Literal::UVec4(_) => Some(4),
 
-            _ => None
+            _ => None,
         }
     }
 
     pub fn primitive_ty(&self) -> Option<PrimitivePrimitiveType> {
         match self {
-            Literal::BoolLit(_) | Literal::BVec2(_) | Literal::BVec3(_) | Literal::BVec4(_) => Some(PrimitivePrimitiveType::Bool),
-            Literal::IntLit(_) | Literal::IVec2(_) | Literal::IVec3(_) | Literal::IVec4(_) => Some(PrimitivePrimitiveType::Int),
-            Literal::UIntLit(_) | Literal::UVec2(_) | Literal::UVec3(_) | Literal::UVec4(_) => Some(PrimitivePrimitiveType::UInt),
-            Literal::FloatLit(_) | Literal::Vec2(_) | Literal::Vec3(_) | Literal::Vec4(_) |
-            Literal::Mat2(_) | Literal::Mat3(_) | Literal::Mat4(_) | Literal::Mat2x3(_) |
-            Literal::Mat2x4(_) | Literal::Mat3x2(_) | Literal::Mat3x4(_) | Literal::Mat4x2(_) |
-            Literal::Mat4x3(_) => Some(PrimitivePrimitiveType::F32),
-            Literal::DoubleLit(_) | Literal::DVec2(_) | Literal::DVec3(_) | Literal::DVec4(_) |
-            Literal::DMat2(_) | Literal::DMat3(_) | Literal::DMat4(_) | Literal::DMat2x3(_) |
-            Literal::DMat2x4(_) | Literal::DMat3x2(_) | Literal::DMat3x4(_) | Literal::DMat4x2(_) |
-            Literal::DMat4x3(_) => Some(PrimitivePrimitiveType::F64),
+            Literal::BoolLit(_) | Literal::BVec2(_) | Literal::BVec3(_) | Literal::BVec4(_) => {
+                Some(PrimitivePrimitiveType::Bool)
+            }
+            Literal::IntLit(_) | Literal::IVec2(_) | Literal::IVec3(_) | Literal::IVec4(_) => {
+                Some(PrimitivePrimitiveType::Int)
+            }
+            Literal::UIntLit(_) | Literal::UVec2(_) | Literal::UVec3(_) | Literal::UVec4(_) => {
+                Some(PrimitivePrimitiveType::UInt)
+            }
+            Literal::FloatLit(_)
+            | Literal::Vec2(_)
+            | Literal::Vec3(_)
+            | Literal::Vec4(_)
+            | Literal::Mat2(_)
+            | Literal::Mat3(_)
+            | Literal::Mat4(_)
+            | Literal::Mat2x3(_)
+            | Literal::Mat2x4(_)
+            | Literal::Mat3x2(_)
+            | Literal::Mat3x4(_)
+            | Literal::Mat4x2(_)
+            | Literal::Mat4x3(_) => Some(PrimitivePrimitiveType::F32),
+            Literal::DoubleLit(_)
+            | Literal::DVec2(_)
+            | Literal::DVec3(_)
+            | Literal::DVec4(_)
+            | Literal::DMat2(_)
+            | Literal::DMat3(_)
+            | Literal::DMat4(_)
+            | Literal::DMat2x3(_)
+            | Literal::DMat2x4(_)
+            | Literal::DMat3x2(_)
+            | Literal::DMat3x4(_)
+            | Literal::DMat4x2(_)
+            | Literal::DMat4x3(_) => Some(PrimitivePrimitiveType::F64),
             _ => None,
         }
     }
-    
+
     pub fn is_matrix(&self) -> bool {
         match self {
-            Literal::Mat2(_) | Literal::DMat2(_) | Literal::Mat3(_) | Literal::DMat3(_) | Literal::Mat4(_) | Literal::DMat4(_) |
-            Literal::Mat2x3(_) | Literal::DMat2x3(_) | Literal::Mat2x4(_) | Literal::DMat2x4(_) |
-            Literal::Mat3x2(_) | Literal::DMat3x2(_) | Literal::Mat3x4(_) | Literal::DMat3x4(_) |
-            Literal::Mat4x2(_) | Literal::DMat4x2(_) | Literal::Mat4x3(_) | Literal::DMat4x3(_) => true,
+            Literal::Mat2(_)
+            | Literal::DMat2(_)
+            | Literal::Mat3(_)
+            | Literal::DMat3(_)
+            | Literal::Mat4(_)
+            | Literal::DMat4(_)
+            | Literal::Mat2x3(_)
+            | Literal::DMat2x3(_)
+            | Literal::Mat2x4(_)
+            | Literal::DMat2x4(_)
+            | Literal::Mat3x2(_)
+            | Literal::DMat3x2(_)
+            | Literal::Mat3x4(_)
+            | Literal::DMat3x4(_)
+            | Literal::Mat4x2(_)
+            | Literal::DMat4x2(_)
+            | Literal::Mat4x3(_)
+            | Literal::DMat4x3(_) => true,
             _ => false,
         }
     }
 
-    pub fn try_cast_single(value: Literal, ty: PrimitivePrimitiveType) -> Result<Literal, ParseErrType> {
+    pub fn try_cast_single(
+        value: Literal,
+        ty: PrimitivePrimitiveType,
+    ) -> Result<Literal, ParseErrType> {
         let Some(l_ppt) = value.primitive_ty() else {
-            return Err(ParseErrType::InvalidImplicitCast(value.ty(), ty.into()))
+            return Err(ParseErrType::InvalidImplicitCast(value.ty(), ty.into()));
         };
 
         if l_ppt == ty {
@@ -425,7 +459,7 @@ impl Literal {
             // Statistically less probable
             (Literal::IntLit(a), PrimitivePrimitiveType::F64) => Ok(Literal::DoubleLit(a as f64)),
             (Literal::UIntLit(a), PrimitivePrimitiveType::F64) => Ok(Literal::DoubleLit(a as f64)),
-            (l, r) => Err(ParseErrType::InvalidImplicitCast(l.ty(), r.into()))
+            (l, r) => Err(ParseErrType::InvalidImplicitCast(l.ty(), r.into())),
         }
     }
 
@@ -433,31 +467,51 @@ impl Literal {
         let (Some(l_ppt), Some(r_ppt)) = (left.primitive_ty(), right.primitive_ty()) else {
             return Err(ParseErrType::InvalidImplicitCast(left.ty(), right.ty()));
         };
-        
+
         if l_ppt == r_ppt {
             return Ok((left, right));
         }
 
         match (&right, l_ppt) {
-            (Literal::IntLit(a), PrimitivePrimitiveType::F32) => return Ok((left, Literal::FloatLit(*a as f32))),
-            (Literal::UIntLit(a), PrimitivePrimitiveType::F32) => return Ok((left, Literal::FloatLit(*a as f32))),
-            (Literal::FloatLit(a), PrimitivePrimitiveType::F64) => return Ok((left, Literal::DoubleLit(*a as f64))),
+            (Literal::IntLit(a), PrimitivePrimitiveType::F32) => {
+                return Ok((left, Literal::FloatLit(*a as f32)));
+            }
+            (Literal::UIntLit(a), PrimitivePrimitiveType::F32) => {
+                return Ok((left, Literal::FloatLit(*a as f32)));
+            }
+            (Literal::FloatLit(a), PrimitivePrimitiveType::F64) => {
+                return Ok((left, Literal::DoubleLit(*a as f64)));
+            }
 
             // Statistically less probable
-            (Literal::IntLit(a), PrimitivePrimitiveType::F64) => return Ok((left, Literal::DoubleLit(*a as f64))),
-            (Literal::UIntLit(a), PrimitivePrimitiveType::F64) => return Ok((left, Literal::DoubleLit(*a as f64))),
+            (Literal::IntLit(a), PrimitivePrimitiveType::F64) => {
+                return Ok((left, Literal::DoubleLit(*a as f64)));
+            }
+            (Literal::UIntLit(a), PrimitivePrimitiveType::F64) => {
+                return Ok((left, Literal::DoubleLit(*a as f64)));
+            }
             _ => {}
         }
 
         // Statistically even less probable
         match (&left, r_ppt) {
-            (Literal::IntLit(a), PrimitivePrimitiveType::F32) => return Ok((Literal::FloatLit(*a as f32), right)),
-            (Literal::UIntLit(a), PrimitivePrimitiveType::F32) => return Ok((Literal::FloatLit(*a as f32), right)),
-            (Literal::FloatLit(a), PrimitivePrimitiveType::F64) => return Ok((Literal::DoubleLit(*a as f64), right)),
+            (Literal::IntLit(a), PrimitivePrimitiveType::F32) => {
+                return Ok((Literal::FloatLit(*a as f32), right));
+            }
+            (Literal::UIntLit(a), PrimitivePrimitiveType::F32) => {
+                return Ok((Literal::FloatLit(*a as f32), right));
+            }
+            (Literal::FloatLit(a), PrimitivePrimitiveType::F64) => {
+                return Ok((Literal::DoubleLit(*a as f64), right));
+            }
 
             // Statistically less probable
-            (Literal::IntLit(a), PrimitivePrimitiveType::F64) => return Ok((Literal::DoubleLit(*a as f64), right)),
-            (Literal::UIntLit(a), PrimitivePrimitiveType::F64) => return Ok((Literal::DoubleLit(*a as f64), right)),
+            (Literal::IntLit(a), PrimitivePrimitiveType::F64) => {
+                return Ok((Literal::DoubleLit(*a as f64), right));
+            }
+            (Literal::UIntLit(a), PrimitivePrimitiveType::F64) => {
+                return Ok((Literal::DoubleLit(*a as f64), right));
+            }
             _ => {}
         }
 

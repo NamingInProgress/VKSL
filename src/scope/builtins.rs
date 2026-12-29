@@ -1,11 +1,11 @@
-use std::ops::{Range, RangeInclusive};
+use crate::parser::ast::PrimitivePrimitiveType;
+use crate::parser::err::ParseErrType;
 use crate::scope::ast::Literal;
 use crate::scope::const_eval::{__inner_map2, __inner_map3};
 use itertools::Itertools;
 use mvutils::utils::TetrahedronOp;
 use mvutils_proc_macro::TryFromString;
-use crate::parser::ast::PrimitivePrimitiveType;
-use crate::parser::err::ParseErrType;
+use std::ops::{Range, RangeInclusive};
 
 #[derive(Copy, Clone, Debug, PartialEq, TryFromString)]
 pub enum BuiltinFn {
@@ -857,13 +857,12 @@ pub enum BuiltinFnError {
     NotImplemented,
     IllegalParams,
     IllegalParamCount,
-    Other(ParseErrType)
+    Other(ParseErrType),
 }
 
 fn __bfnerr(value: ParseErrType) -> BuiltinFnError {
     BuiltinFnError::Other(value)
 }
-
 
 impl BuiltinFn {
     #[allow(unreachable_patterns)]
@@ -1086,15 +1085,13 @@ impl BuiltinFn {
         macro_rules! constructor_t1 {
             ($t1:ident, $prim:ident) => {
                 match params.len() {
-                    1 => {
-                        match params[0] {
-                            Literal::$t1(a) => Ok(Literal::$t1(a)),
-                            _ => Err(BuiltinFnError::IllegalParams),
-                        }
-                    }
+                    1 => match params[0] {
+                        Literal::$t1(a) => Ok(Literal::$t1(a)),
+                        _ => Err(BuiltinFnError::IllegalParams),
+                    },
                     _ => Err(BuiltinFnError::IllegalParamCount),
                 }
-            }
+            };
         }
 
         macro_rules! per_field_fn {
@@ -1332,30 +1329,46 @@ impl BuiltinFn {
 
             // region Matrices
             // region Mat2
-            BuiltinFn::Mat2 | BuiltinFn::Mat2x2 => constructor_t2_mat!(Vec2, Mat2, FloatLit, F32, 2),
-            BuiltinFn::DMat2 | BuiltinFn::DMat2x2 => constructor_t2_mat!(DVec2, DMat2, DoubleLit, F64, 2),
+            BuiltinFn::Mat2 | BuiltinFn::Mat2x2 => {
+                constructor_t2_mat!(Vec2, Mat2, FloatLit, F32, 2)
+            }
+            BuiltinFn::DMat2 | BuiltinFn::DMat2x2 => {
+                constructor_t2_mat!(DVec2, DMat2, DoubleLit, F64, 2)
+            }
 
             BuiltinFn::Mat2x3 => constructor_t3_mat!(Vec2, Mat2, Mat2x3, FloatLit, F32, 2),
             BuiltinFn::DMat2x3 => constructor_t3_mat!(DVec2, DMat2, DMat2x3, DoubleLit, F64, 2),
 
             BuiltinFn::Mat2x4 => constructor_t4_mat!(Vec2, Mat2, Mat2x3, Mat2x4, FloatLit, F32, 2),
-            BuiltinFn::DMat2x4 => constructor_t4_mat!(DVec2, DMat2, DMat2x3, DMat2x4, DoubleLit, F64, 2),
+            BuiltinFn::DMat2x4 => {
+                constructor_t4_mat!(DVec2, DMat2, DMat2x3, DMat2x4, DoubleLit, F64, 2)
+            }
             // endregion
 
             // region Mat3
-            BuiltinFn::Mat3 | BuiltinFn::Mat3x3 => constructor_t3_mat!(Vec3, Mat3x2, Mat3, FloatLit, F32, 3),
-            BuiltinFn::DMat3 | BuiltinFn::DMat3x3 => constructor_t3_mat!(DVec3, DMat3x2, DMat3, DoubleLit, F64, 3),
+            BuiltinFn::Mat3 | BuiltinFn::Mat3x3 => {
+                constructor_t3_mat!(Vec3, Mat3x2, Mat3, FloatLit, F32, 3)
+            }
+            BuiltinFn::DMat3 | BuiltinFn::DMat3x3 => {
+                constructor_t3_mat!(DVec3, DMat3x2, DMat3, DoubleLit, F64, 3)
+            }
 
             BuiltinFn::Mat3x2 => constructor_t2_mat!(Vec3, Mat3x2, FloatLit, F32, 3),
             BuiltinFn::DMat3x2 => constructor_t2_mat!(DVec3, DMat3x2, DoubleLit, F64, 3),
 
             BuiltinFn::Mat3x4 => constructor_t4_mat!(Vec3, Mat3x2, Mat3, Mat3x4, FloatLit, F32, 3),
-            BuiltinFn::DMat3x4 => constructor_t4_mat!(DVec3, DMat3x2, DMat3, DMat3x4, DoubleLit, F64, 3),
+            BuiltinFn::DMat3x4 => {
+                constructor_t4_mat!(DVec3, DMat3x2, DMat3, DMat3x4, DoubleLit, F64, 3)
+            }
             // endregion
 
             // region Mat4
-            BuiltinFn::Mat4 | BuiltinFn::Mat4x4 => constructor_t4_mat!(Vec4, Mat4x2, Mat4x3, Mat4, FloatLit, F32, 4),
-            BuiltinFn::DMat4 | BuiltinFn::DMat4x4 => constructor_t4_mat!(DVec4, DMat4x2, DMat4x3, DMat4, DoubleLit, F64, 4),
+            BuiltinFn::Mat4 | BuiltinFn::Mat4x4 => {
+                constructor_t4_mat!(Vec4, Mat4x2, Mat4x3, Mat4, FloatLit, F32, 4)
+            }
+            BuiltinFn::DMat4 | BuiltinFn::DMat4x4 => {
+                constructor_t4_mat!(DVec4, DMat4x2, DMat4x3, DMat4, DoubleLit, F64, 4)
+            }
 
             BuiltinFn::Mat4x2 => constructor_t2_mat!(Vec4, Mat4x2, FloatLit, F32, 4),
             BuiltinFn::DMat4x2 => constructor_t2_mat!(DVec4, DMat4x2, DoubleLit, F64, 4),
@@ -1398,8 +1411,10 @@ impl BuiltinFn {
             BuiltinFn::RoundEven => per_field_fn_floatlike!(f => f.round_ties_even()),
             BuiltinFn::Ceil => per_field_fn_floatlike!(f => f.ceil()),
             BuiltinFn::Fract => per_field_fn_floatlike!(f => f.fract()),
-            BuiltinFn::Mod => per_field_single_or_same_param_2!(((FloatLit, Vec2, Vec3, Vec4), (DoubleLit, DVec2, DVec3, DVec4)),
-                (f1, f2) => f1 - f2 * (f1 / f2).floor()),
+            BuiltinFn::Mod => {
+                per_field_single_or_same_param_2!(((FloatLit, Vec2, Vec3, Vec4), (DoubleLit, DVec2, DVec3, DVec4)),
+                (f1, f2) => f1 - f2 * (f1 / f2).floor())
+            }
             BuiltinFn::Min => per_field_fn2_combinedtype!((f1, f2) => f1.min(f2)),
             BuiltinFn::Max => per_field_fn2_combinedtype!((f1, f2) => f1.max(f2)),
             BuiltinFn::Clamp => per_field_fn3_2_3_same_type_opt!(
@@ -1412,62 +1427,62 @@ impl BuiltinFn {
             // endregion
 
             // may wanna impl the ones of these that are possible at some point (need checks if they take any mutable variables as input)
-            BuiltinFn::Mix |
-            BuiltinFn::Step |
-            BuiltinFn::Smoothstep |
-            BuiltinFn::Isnan |
-            BuiltinFn::Isinf |
-            BuiltinFn::FloatBitsToUint |
-            BuiltinFn::FloatBitsToInt |
-            BuiltinFn::IntBitsToFloat |
-            BuiltinFn::UintBitsToFloat |
-            BuiltinFn::Fma |
-            BuiltinFn::Frexp |
-            BuiltinFn::Ldexp |
-            BuiltinFn::PackUnorm2x16 |
-            BuiltinFn::PackUnorm4x8 |
-            BuiltinFn::PackSnorm2x16 |
-            BuiltinFn::PackSnorm4x8 |
-            BuiltinFn::UnpackUnorm2x16 |
-            BuiltinFn::UnpackUnorm4x8 |
-            BuiltinFn::UnpackSnorm2x16 |
-            BuiltinFn::UnpackSnorm4x8 |
-            BuiltinFn::PackHalf2x16 |
-            BuiltinFn::UnpackHalf2x16 |
-            BuiltinFn::PackDouble2x32 |
-            BuiltinFn::UnpackDouble2x32 |
-            BuiltinFn::Length |
-            BuiltinFn::Distance |
-            BuiltinFn::Dot |
-            BuiltinFn::Cross |
-            BuiltinFn::Normalize |
-            BuiltinFn::Faceforward |
-            BuiltinFn::Reflect |
-            BuiltinFn::Refract |
-            BuiltinFn::MatrixCompMult |
-            BuiltinFn::OuterProduct |
-            BuiltinFn::Transpose |
-            BuiltinFn::Determinant |
-            BuiltinFn::Inverse |
-            BuiltinFn::LessThan |
-            BuiltinFn::LessThanEqual |
-            BuiltinFn::GreaterThan |
-            BuiltinFn::GreaterThanEqual |
-            BuiltinFn::Equal |
-            BuiltinFn::NotEqual |
-            BuiltinFn::Any |
-            BuiltinFn::All |
-            BuiltinFn::Not |
-            BuiltinFn::UaddCarry |
-            BuiltinFn::UsubBorrow |
-            BuiltinFn::UmulExtended |
-            BuiltinFn::ImulExtended |
-            BuiltinFn::BitfieldExtract |
-            BuiltinFn::BitfieldInsert |
-            BuiltinFn::BitfieldReverse |
-            BuiltinFn::BitCount |
-            BuiltinFn::FindLSB |
-            BuiltinFn::FindMSB => Err(BuiltinFnError::NotImplemented),
+            BuiltinFn::Mix
+            | BuiltinFn::Step
+            | BuiltinFn::Smoothstep
+            | BuiltinFn::Isnan
+            | BuiltinFn::Isinf
+            | BuiltinFn::FloatBitsToUint
+            | BuiltinFn::FloatBitsToInt
+            | BuiltinFn::IntBitsToFloat
+            | BuiltinFn::UintBitsToFloat
+            | BuiltinFn::Fma
+            | BuiltinFn::Frexp
+            | BuiltinFn::Ldexp
+            | BuiltinFn::PackUnorm2x16
+            | BuiltinFn::PackUnorm4x8
+            | BuiltinFn::PackSnorm2x16
+            | BuiltinFn::PackSnorm4x8
+            | BuiltinFn::UnpackUnorm2x16
+            | BuiltinFn::UnpackUnorm4x8
+            | BuiltinFn::UnpackSnorm2x16
+            | BuiltinFn::UnpackSnorm4x8
+            | BuiltinFn::PackHalf2x16
+            | BuiltinFn::UnpackHalf2x16
+            | BuiltinFn::PackDouble2x32
+            | BuiltinFn::UnpackDouble2x32
+            | BuiltinFn::Length
+            | BuiltinFn::Distance
+            | BuiltinFn::Dot
+            | BuiltinFn::Cross
+            | BuiltinFn::Normalize
+            | BuiltinFn::Faceforward
+            | BuiltinFn::Reflect
+            | BuiltinFn::Refract
+            | BuiltinFn::MatrixCompMult
+            | BuiltinFn::OuterProduct
+            | BuiltinFn::Transpose
+            | BuiltinFn::Determinant
+            | BuiltinFn::Inverse
+            | BuiltinFn::LessThan
+            | BuiltinFn::LessThanEqual
+            | BuiltinFn::GreaterThan
+            | BuiltinFn::GreaterThanEqual
+            | BuiltinFn::Equal
+            | BuiltinFn::NotEqual
+            | BuiltinFn::Any
+            | BuiltinFn::All
+            | BuiltinFn::Not
+            | BuiltinFn::UaddCarry
+            | BuiltinFn::UsubBorrow
+            | BuiltinFn::UmulExtended
+            | BuiltinFn::ImulExtended
+            | BuiltinFn::BitfieldExtract
+            | BuiltinFn::BitfieldInsert
+            | BuiltinFn::BitfieldReverse
+            | BuiltinFn::BitCount
+            | BuiltinFn::FindLSB
+            | BuiltinFn::FindMSB => Err(BuiltinFnError::NotImplemented),
 
             _ => Err(BuiltinFnError::NotConstable),
         }

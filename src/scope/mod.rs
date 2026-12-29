@@ -1,26 +1,26 @@
-pub mod old;
 pub mod ast;
-pub mod name_res;
-pub mod struct_res;
 pub mod builtins;
 pub mod const_eval;
+pub mod name_res;
+pub mod old;
+pub mod struct_res;
 pub mod type_res;
 
 use crate::parser;
 use crate::parser::ast::UniformType;
 use crate::parser::err::{ParseErr, ParseErrType};
 use crate::parser::mods::ResMods;
-use crate::scope::ast::{Ident};
+use crate::parser::types::ALLOWS_DEFAULT_TYPES;
+use crate::scope::ast::Ident;
 use crate::scope::ast::expr::{Expr, LitExpr};
 use crate::scope::ast::ty::Type;
 use crate::token::TokCtx;
 use itertools::Itertools;
+use mvutils::unsafe_utils::DangerousCell;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt::{Debug, Formatter};
 use std::rc::Rc;
-use mvutils::unsafe_utils::DangerousCell;
-use crate::parser::types::ALLOWS_DEFAULT_TYPES;
 
 pub type SharedScope = Rc<RefCell<ResolvedScope>>;
 // SAFETY: name, struct and const passes must be run single-threaded for each file
@@ -79,20 +79,21 @@ pub enum SymbolSpecies {
     Ident,
     Type,
     Fn,
-    FnOrType
+    FnOrType,
 }
 
 impl PartialEq for SymbolSpecies {
     fn eq(&self, other: &Self) -> bool {
-        matches!((self, other),
-            (SymbolSpecies::Ident, SymbolSpecies::Ident) |
-            (SymbolSpecies::Type, SymbolSpecies::Type) |
-            (SymbolSpecies::Fn, SymbolSpecies::Fn) |
-            (SymbolSpecies::FnOrType, SymbolSpecies::FnOrType) |
-            (SymbolSpecies::FnOrType, SymbolSpecies::Fn) |
-            (SymbolSpecies::FnOrType, SymbolSpecies::Type) |
-            (SymbolSpecies::Type, SymbolSpecies::FnOrType) |
-            (SymbolSpecies::Fn, SymbolSpecies::FnOrType)
+        matches!(
+            (self, other),
+            (SymbolSpecies::Ident, SymbolSpecies::Ident)
+                | (SymbolSpecies::Type, SymbolSpecies::Type)
+                | (SymbolSpecies::Fn, SymbolSpecies::Fn)
+                | (SymbolSpecies::FnOrType, SymbolSpecies::FnOrType)
+                | (SymbolSpecies::FnOrType, SymbolSpecies::Fn)
+                | (SymbolSpecies::FnOrType, SymbolSpecies::Type)
+                | (SymbolSpecies::Type, SymbolSpecies::FnOrType)
+                | (SymbolSpecies::Fn, SymbolSpecies::FnOrType)
         )
     }
 }
@@ -106,23 +107,28 @@ impl ResolvedScope {
     }
 
     fn collect_all(&self, species: SymbolSpecies) -> Vec<String> {
-        let base = self.by_name.iter()
-            .filter_map(|(k, v)| {
-                let sym = self.get_symbol_safe(*v);
-                let Some(sym) = sym else { return if matches!(species, SymbolSpecies::Type | SymbolSpecies::Fn) { Some(k.clone()) } else { None } };
-                match sym.get() {
-                    Symbol::Variable(_) if species == SymbolSpecies::Ident => Some(k.clone()),
-                    Symbol::Function(_) if species == SymbolSpecies::Fn => Some(k.clone()),
-                    Symbol::Struct(_) if species == SymbolSpecies::Type => Some(k.clone()),
-                    Symbol::Field(_) if species == SymbolSpecies::Ident => Some(k.clone()),
-                    Symbol::Uniform(_) if species == SymbolSpecies::Ident => Some(k.clone()),
-                    Symbol::PushConstant(_) if species == SymbolSpecies::Ident => Some(k.clone()),
-                    Symbol::Input(_) if species == SymbolSpecies::Ident => Some(k.clone()),
-                    Symbol::Output(_) if species == SymbolSpecies::Ident => Some(k.clone()),
-                    Symbol::Provide(_) if species == SymbolSpecies::Ident => Some(k.clone()),
-                    _ => None
-                }
-            });
+        let base = self.by_name.iter().filter_map(|(k, v)| {
+            let sym = self.get_symbol_safe(*v);
+            let Some(sym) = sym else {
+                return if matches!(species, SymbolSpecies::Type | SymbolSpecies::Fn) {
+                    Some(k.clone())
+                } else {
+                    None
+                };
+            };
+            match sym.get() {
+                Symbol::Variable(_) if species == SymbolSpecies::Ident => Some(k.clone()),
+                Symbol::Function(_) if species == SymbolSpecies::Fn => Some(k.clone()),
+                Symbol::Struct(_) if species == SymbolSpecies::Type => Some(k.clone()),
+                Symbol::Field(_) if species == SymbolSpecies::Ident => Some(k.clone()),
+                Symbol::Uniform(_) if species == SymbolSpecies::Ident => Some(k.clone()),
+                Symbol::PushConstant(_) if species == SymbolSpecies::Ident => Some(k.clone()),
+                Symbol::Input(_) if species == SymbolSpecies::Ident => Some(k.clone()),
+                Symbol::Output(_) if species == SymbolSpecies::Ident => Some(k.clone()),
+                Symbol::Provide(_) if species == SymbolSpecies::Ident => Some(k.clone()),
+                _ => None,
+            }
+        });
         if let Some(parent) = &self.parent {
             let guard = parent.borrow();
             base.chain(guard.collect_all(species)).collect_vec()
@@ -135,7 +141,9 @@ impl ResolvedScope {
         let mut score = 0;
         let mut c1i = target.chars();
         let mut c2i = test.chars();
-        while let Some(c1) = c1i.next() && let Some(c2) = c2i.next() {
+        while let Some(c1) = c1i.next()
+            && let Some(c2) = c2i.next()
+        {
             score += (c1 as i32 - c2 as i32).abs() as u32;
         }
 
@@ -155,7 +163,11 @@ impl ResolvedScope {
             .min_by_key(|s| Self::get_score(name, s))
     }
 
-    pub fn resolve_symbol_id(&self, name: &impl SymbolName, species: SymbolSpecies) -> parser::Result<SymbolId> {
+    pub fn resolve_symbol_id(
+        &self,
+        name: &impl SymbolName,
+        species: SymbolSpecies,
+    ) -> parser::Result<SymbolId> {
         let s = name.get_name();
 
         if species == SymbolSpecies::Type && ALLOWS_DEFAULT_TYPES.contains(&s.as_str()) {
@@ -186,7 +198,6 @@ impl ResolvedScope {
                 }
             }
             Some(id) => {
-
                 let found_species = self.species.borrow().get(id).cloned();
                 debug_assert!(found_species.is_some());
 
@@ -211,7 +222,7 @@ impl ResolvedScope {
                                 ctx: name.get_error_token(),
                                 hint,
                             })
-                        }
+                        };
                     }
                 }
                 Ok(*id)
@@ -219,7 +230,11 @@ impl ResolvedScope {
         }
     }
 
-    pub fn resolve_symbol(&self, name: &impl SymbolName, species: SymbolSpecies) -> parser::Result<SharedSymbol> {
+    pub fn resolve_symbol(
+        &self,
+        name: &impl SymbolName,
+        species: SymbolSpecies,
+    ) -> parser::Result<SharedSymbol> {
         let id = self.resolve_symbol_id(name, species)?;
         Ok(self.get_symbol(id))
     }
@@ -233,7 +248,7 @@ impl ResolvedScope {
         let guard = self.symbols.borrow();
         guard.get(&id).cloned()
     }
-    
+
     pub fn get_species(&self, id: SymbolId) -> Option<SymbolSpecies> {
         self.species.borrow().get(&id).cloned()
     }
@@ -285,7 +300,7 @@ pub struct FnSym {
     pub arrow_tkn: Option<TokCtx>,
     pub return_type: Type,
     pub on_struct: bool,
-    pub scope: SharedScope
+    pub scope: SharedScope,
 }
 
 #[derive(Clone, Debug)]
@@ -294,7 +309,7 @@ pub struct FnParamSym {
     pub name: Ident,
     pub colon_tkn: TokCtx,
     pub ty: Type,
-    pub comma_tkn: Option<TokCtx>
+    pub comma_tkn: Option<TokCtx>,
 }
 
 #[derive(Clone, Debug)]
@@ -336,7 +351,7 @@ pub struct FieldSym {
     pub name: Ident,
     pub colon_tkn: TokCtx,
     pub ty: Type,
-    pub semi_tkn: TokCtx
+    pub semi_tkn: TokCtx,
 }
 
 pub trait SymbolName {
@@ -346,89 +361,80 @@ pub trait SymbolName {
 
 #[macro_export]
 macro_rules! symbol {
-    (($scope:ident => $sym:expr) as $target:ident, $name:ident => $code:block) => {
-        {
-            #[allow(unused_imports)]
-            use crate::scope::Symbol;
-            #[allow(unused_imports)]
-            use mvutils::enum_val_ref;
-            #[allow(unused_imports)]
-            use core::cell::RefCell;
-            #[allow(unused_imports)]
-            use crate::scope::ResolvedScope;
-            #[allow(unused_imports)]
-            use crate::scope::SharedSymbol;
+    (($scope:ident => $sym:expr) as $target:ident, $name:ident => $code:block) => {{
+        #[allow(unused_imports)]
+        use crate::scope::ResolvedScope;
+        #[allow(unused_imports)]
+        use crate::scope::SharedSymbol;
+        #[allow(unused_imports)]
+        use crate::scope::Symbol;
+        #[allow(unused_imports)]
+        use core::cell::RefCell;
+        #[allow(unused_imports)]
+        use mvutils::enum_val_ref;
 
-            let shared_sym: SharedSymbol = $scope.borrow().get_symbol($sym);
-            let data = shared_sym.get();
-            let $name = enum_val_ref!(Symbol, data, $target);
-            $code
+        let shared_sym: SharedSymbol = $scope.borrow().get_symbol($sym);
+        let data = shared_sym.get();
+        let $name = enum_val_ref!(Symbol, data, $target);
+        $code
+    }};
+    (($scope:ident => $sym:expr) as mut $target:ident, $name:ident => $code:block) => {{
+        #[allow(unused_imports)]
+        use crate::scope::ResolvedScope;
+        #[allow(unused_imports)]
+        use crate::scope::SharedSymbol;
+        #[allow(unused_imports)]
+        use crate::scope::Symbol;
+        #[allow(unused_imports)]
+        use core::cell::RefCell;
+        #[allow(unused_imports)]
+        use mvutils::enum_val_ref_mut;
+
+        let shared_sym: SharedSymbol = $scope.borrow().get_symbol($sym);
+        let data = shared_sym.get_mut();
+        let $name = enum_val_ref_mut!(Symbol, data, $target);
+        $code
+    }};
+
+    (($scope:ident => $sym:expr) try as $target:ident, $name:ident => $code:block) => {{
+        #[allow(unused_imports)]
+        use crate::scope::ResolvedScope;
+        #[allow(unused_imports)]
+        use crate::scope::SharedSymbol;
+        #[allow(unused_imports)]
+        use crate::scope::Symbol;
+        #[allow(unused_imports)]
+        use core::cell::RefCell;
+        #[allow(unused_imports)]
+        use mvutils::enum_val_ref;
+
+        let shared_sym: SharedSymbol = $scope.borrow().get_symbol($sym);
+        let data = shared_sym.get();
+
+        match data {
+            Symbol::$target($name) => Some($code),
+            _ => None,
         }
-    };
-    (($scope:ident => $sym:expr) as mut $target:ident, $name:ident => $code:block) => {
-        {
-            #[allow(unused_imports)]
-            use crate::scope::Symbol;
-            #[allow(unused_imports)]
-            use mvutils::enum_val_ref_mut;
-            #[allow(unused_imports)]
-            use core::cell::RefCell;
-            #[allow(unused_imports)]
-            use crate::scope::ResolvedScope;
-            #[allow(unused_imports)]
-            use crate::scope::SharedSymbol;
+    }};
+    (($scope:ident => $sym:expr) try as mut $target:ident, $name:ident => $code:block) => {{
+        #[allow(unused_imports)]
+        use crate::scope::ResolvedScope;
+        #[allow(unused_imports)]
+        use crate::scope::SharedSymbol;
+        #[allow(unused_imports)]
+        use crate::scope::Symbol;
+        #[allow(unused_imports)]
+        use core::cell::RefCell;
+        #[allow(unused_imports)]
+        use mvutils::enum_val_ref_mut;
 
-            let shared_sym: SharedSymbol = $scope.borrow().get_symbol($sym);
-            let data = shared_sym.get_mut();
-            let $name = enum_val_ref_mut!(Symbol, data, $target);
-            $code
+        let shared_sym: SharedSymbol = $scope.borrow().get_symbol($sym);
+        let data = shared_sym.get_mut();
+        match data {
+            Symbol::$target($name) => Some($code),
+            _ => None,
         }
-    };
-
-    (($scope:ident => $sym:expr) try as $target:ident, $name:ident => $code:block) => {
-        {
-            #[allow(unused_imports)]
-            use crate::scope::Symbol;
-            #[allow(unused_imports)]
-            use mvutils::enum_val_ref;
-            #[allow(unused_imports)]
-            use core::cell::RefCell;
-            #[allow(unused_imports)]
-            use crate::scope::ResolvedScope;
-            #[allow(unused_imports)]
-            use crate::scope::SharedSymbol;
-
-            let shared_sym: SharedSymbol = $scope.borrow().get_symbol($sym);
-            let data = shared_sym.get();
-
-
-            match data {
-                Symbol::$target($name) => Some($code),
-                _ => None
-            }
-        }
-    };
-    (($scope:ident => $sym:expr) try as mut $target:ident, $name:ident => $code:block) => {
-        {
-            #[allow(unused_imports)]
-            use crate::scope::Symbol;
-            #[allow(unused_imports)]
-            use mvutils::enum_val_ref_mut;
-            #[allow(unused_imports)]
-            use core::cell::RefCell;
-            #[allow(unused_imports)]
-            use crate::scope::ResolvedScope;
-            #[allow(unused_imports)]
-            use crate::scope::SharedSymbol;
-
-            let shared_sym: SharedSymbol = $scope.borrow().get_symbol($sym);
-            let data = shared_sym.get_mut();
-            match data {
-                Symbol::$target($name) => Some($code),
-                _ => None
-            }
-        }
-    };
+    }};
 }
 
 pub trait SwizzlePart {

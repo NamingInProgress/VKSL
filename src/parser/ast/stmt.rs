@@ -1,10 +1,10 @@
+use crate::parser::ast::Ident;
 use crate::parser::ast::expr::Expr;
 use crate::parser::ast::ty::Type;
-use crate::parser::ast::Ident;
 use crate::parser::mods::ResMods;
+use crate::scope::{SharedScope, SymbolId};
 use crate::token::TokCtx;
 use enum_dispatch::enum_dispatch;
-use crate::scope::{SharedScope, SymbolId};
 
 #[enum_dispatch(Stmts)]
 #[allow(unused)]
@@ -40,7 +40,7 @@ pub enum Stmt {
 pub enum UniformType {
     Uniform,
     SSBO,
-    UBO
+    UBO,
 }
 
 #[derive(Clone, Debug)]
@@ -77,7 +77,7 @@ pub struct ForStmt {
     pub after_run: Option<Expr>,
     pub r_paren: TokCtx,
     pub block: Box<Stmt>,
-    pub fut_scope: Option<SharedScope>
+    pub fut_scope: Option<SharedScope>,
 }
 
 #[derive(Clone, Debug)]
@@ -146,7 +146,7 @@ pub enum IncludeFlavour {
     /// Relative path to current file
     Local,
     /// Files inside include directories
-    Includes
+    Includes,
 }
 
 #[derive(Clone, Debug)]
@@ -164,7 +164,7 @@ pub struct ExtensionStmt {
     pub value: bool,
     pub value_tkn: TokCtx,
     pub extension: Ident,
-    pub extension_tkn: TokCtx
+    pub extension_tkn: TokCtx,
 }
 
 #[derive(Clone, Debug)]
@@ -211,7 +211,7 @@ pub struct UniformStmt {
     pub name: Ident,
     pub colon_tkn: TokCtx,
     pub ty: Type,
-    
+
     pub set_tkn: TokCtx,
     pub set_eq_tkn: TokCtx,
     pub set_lit_tkn: TokCtx,
@@ -236,7 +236,7 @@ pub struct StructStmt {
     pub brace2_tkn: TokCtx,
 
     pub symbol_id: Option<SymbolId>,
-    pub fut_scope: Option<SharedScope>
+    pub fut_scope: Option<SharedScope>,
 }
 
 #[derive(Clone, Debug)]
@@ -252,12 +252,12 @@ pub struct BlockStmt {
     pub l_brace: TokCtx,
     pub stmts: Vec<Stmt>,
     pub r_brace: TokCtx,
-    pub fut_scope: Option<SharedScope>
+    pub fut_scope: Option<SharedScope>,
 }
 
 #[derive(Clone, Debug)]
 pub struct CompoundStmt {
-    pub components: Vec<Stmt>
+    pub components: Vec<Stmt>,
 }
 
 #[derive(Clone, Debug)]
@@ -268,5 +268,5 @@ pub struct ExprStmt {
 
 #[derive(Clone, Debug)]
 pub struct SemiStmt {
-    pub semi_tkn: TokCtx
+    pub semi_tkn: TokCtx,
 }

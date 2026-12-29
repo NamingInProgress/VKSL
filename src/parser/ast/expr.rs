@@ -1,8 +1,8 @@
 use crate::parser::ast::stmt::Stmt;
 use crate::parser::ast::{Ident, Type};
+use crate::scope::SharedScope;
 use crate::token::{Literal, Operator, TokCtx};
 use enum_dispatch::enum_dispatch;
-use crate::scope::SharedScope;
 
 #[enum_dispatch(Exprs)]
 #[allow(unused)]
@@ -96,14 +96,14 @@ pub struct TernaryExpr {
 pub struct PreFixExpr {
     pub op: Operator,
     pub op_tkn: TokCtx,
-    pub expr: Box<Expr>
+    pub expr: Box<Expr>,
 }
 
 #[derive(Clone, Debug)]
 pub struct PostFixExpr {
     pub op: Operator,
     pub op_tkn: TokCtx,
-    pub expr: Box<Expr>
+    pub expr: Box<Expr>,
 }
 
 #[derive(Clone, Debug)]
@@ -167,7 +167,7 @@ pub struct ThisExpr {
 pub struct AsExpr {
     pub expr: Box<Expr>,
     pub as_tkn: TokCtx,
-    pub ty: Type
+    pub ty: Type,
 }
 
 #[derive(Clone, Debug)]

@@ -314,7 +314,7 @@ pub fn generate_dummy_expression() -> String {
             2 => 0.35,
             3 => 0.55,
             4..=6 => 0.75,
-            _ => 1.0
+            _ => 1.0,
         };
 
         if rng.random_bool(terminate_chance) {

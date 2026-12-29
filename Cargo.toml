@@ -3,7 +3,7 @@ name = "vkslc"
 version = "0.1.0"
 edition = "2024"
 
-# our code is very stupid and retarded and no optimization makes shit like `ITypeResolver::handle_expr` take like 400kB of stack space :skull:
+# our code is very stupid and retarded and no optimization makes shit like `ITypeResolver::handle_builtin_fn` take like 400kB of stack space :skull:
 # as luck may have it, the optimizer is the furthest thing from retarded, and fixes up all our flaws for us
 [profile.dev]
 opt-level = 1

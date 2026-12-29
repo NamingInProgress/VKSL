@@ -1,7 +1,7 @@
 use crate::parser;
 use crate::parser::ast::{MethodDeclStmt, StructStmt, VarDeclStmt};
 use crate::parser::err::{ParseErr, ParseErrType};
-use crate::scope::{ResolvedScope, SharedScope, SymbolSpecies, COUNTER_ID};
+use crate::scope::{COUNTER_ID, ResolvedScope, SharedScope, SymbolSpecies};
 use std::collections::hash_map::Entry;
 
 type PAst = parser::ast::Ast;
@@ -46,7 +46,10 @@ fn handle_struct(stmt: &mut StructStmt, scope: &SharedScope) -> Result<()> {
         }
         Entry::Vacant(ve) => {
             ve.insert(symbol_id);
-            guard.species.borrow_mut().insert(symbol_id, SymbolSpecies::Type);
+            guard
+                .species
+                .borrow_mut()
+                .insert(symbol_id, SymbolSpecies::Type);
         }
     }
 
@@ -82,7 +85,10 @@ fn handle_fn(stmt: &mut MethodDeclStmt, scope: &SharedScope) -> Result<()> {
         }
         Entry::Vacant(ve) => {
             ve.insert(symbol_id);
-            guard.species.borrow_mut().insert(symbol_id, SymbolSpecies::Fn);
+            guard
+                .species
+                .borrow_mut()
+                .insert(symbol_id, SymbolSpecies::Fn);
         }
     }
 
@@ -109,7 +115,10 @@ fn handle_const(stmt: &mut VarDeclStmt, scope: &SharedScope) -> Result<()> {
         }
         Entry::Vacant(ve) => {
             ve.insert(symbol_id);
-            guard.species.borrow_mut().insert(symbol_id, SymbolSpecies::Ident);
+            guard
+                .species
+                .borrow_mut()
+                .insert(symbol_id, SymbolSpecies::Ident);
         }
     }
 
@@ -224,7 +233,11 @@ fn handle_stmt(stmt: &mut PStmt, scope: &SharedScope) -> Result<()> {
         PStmt::Yield(y) => {
             handle_expr(&mut y.expr, scope)?;
         }
-        PStmt::Break(_) | PStmt::Continue(_) | PStmt::Extension(_) | PStmt::Semi(_) | PStmt::Include(_) => {
+        PStmt::Break(_)
+        | PStmt::Continue(_)
+        | PStmt::Extension(_)
+        | PStmt::Semi(_)
+        | PStmt::Include(_) => {
             // we can ignore this!!!
         }
     };

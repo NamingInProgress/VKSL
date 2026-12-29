@@ -1,15 +1,15 @@
-use crate::token::tokenizer::TokenErr;
-use crate::token::{Operator, Token, TokCtx, TokenType};
-use crate::utils::vec_to_string;
-use mvutils::print::{Col, Fmt};
-use std::fmt;
-use std::fmt::{Debug, Display, Formatter};
-use std::sync::Arc;
-use itertools::Itertools;
 use crate::parser::ast::ty::PrimitiveType;
 use crate::parser::mods::Modifier;
 use crate::scope::ast::ty::Type;
 use crate::scope::builtins::BuiltinFn;
+use crate::token::tokenizer::TokenErr;
+use crate::token::{Operator, TokCtx, Token, TokenType};
+use crate::utils::vec_to_string;
+use itertools::Itertools;
+use mvutils::print::{Col, Fmt};
+use std::fmt;
+use std::fmt::{Debug, Display, Formatter};
+use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub struct ParseErr {
@@ -22,14 +22,8 @@ impl Display for ParseErr {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let message = self.ty.get_message();
         let summary = self.ty.get_summary();
-        
-        fmt_fancy(
-            f,
-            &message,
-            &summary,
-            &self.ctx,
-            self.hint.as_ref(),
-        )
+
+        fmt_fancy(f, &message, &summary, &self.ctx, self.hint.as_ref())
     }
 }
 
@@ -532,7 +526,7 @@ impl ParseErrType {
 pub enum TokenExpectation {
     Exact(TokenType),
     Ident,
-    Lit
+    Lit,
 }
 
 pub fn print_nice_error(error: ParseErr) {
@@ -547,7 +541,8 @@ fn fmt_fancy(
     hint: Option<&String>,
 ) -> fmt::Result {
     writeln!(f)?;
-    let filename = ctx.0
+    let filename = ctx
+        .0
         .file
         .as_ref()
         .map(|f| f.to_string_lossy().to_string())
@@ -589,7 +584,8 @@ fn fmt_fancy(
         .def();
 
     if let Some(pre_history) = pre_hist {
-        printer = printer.fmt(Fmt::Bold)
+        printer = printer
+            .fmt(Fmt::Bold)
             .col(Col::Cyan)
             .text(" | ")
             .def()

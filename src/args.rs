@@ -1,18 +1,16 @@
-use std::path::PathBuf;
-use mvutils::utils::TetrahedronOp;
 use crate::compiler::VERSION;
+use mvutils::utils::TetrahedronOp;
+use std::path::PathBuf;
 
 #[derive(Debug, Copy, Clone)]
 pub enum WarningType {
     Off,
     Warn,
-    Error
+    Error,
 }
 
 #[derive(Debug, Clone)]
-pub struct VkslCompilerWarningOptions {
-
-}
+pub struct VkslCompilerWarningOptions {}
 
 impl VkslCompilerWarningOptions {
     pub fn all_err() -> Self {
@@ -33,14 +31,12 @@ impl VkslCompilerWarningOptions {
 
     pub fn set(&mut self, warning: &str, value: WarningType) -> Result<(), String> {
         match warning {
-            "all" => {
-                match value {
-                    WarningType::Off => *self = Self::none(),
-                    WarningType::Warn => *self = Self::all(),
-                    WarningType::Error => *self = Self::all_err(),
-                }
-            }
-            _ => return Err(format!("Unknown warning: {}", warning))
+            "all" => match value {
+                WarningType::Off => *self = Self::none(),
+                WarningType::Warn => *self = Self::all(),
+                WarningType::Error => *self = Self::all_err(),
+            },
+            _ => return Err(format!("Unknown warning: {}", warning)),
         }
         Ok(())
     }
@@ -97,7 +93,7 @@ impl VkslCompilerOptimizationOptions {
     pub fn set(&mut self, option: &str, value: bool) -> Result<(), String> {
         match option {
             "force-const-eval" => self.force_cost_eval = value,
-            _ => return Err(format!("Unknown optimization: {}", option))
+            _ => return Err(format!("Unknown optimization: {}", option)),
         }
         Ok(())
     }
@@ -108,33 +104,41 @@ pub enum FeatureState {
     #[default]
     Default,
     Enable,
-    Disable
+    Disable,
 }
 
 impl FeatureState {
     pub fn set(&mut self, value: bool) {
-        *self = if value { FeatureState::Enable } else { FeatureState::Disable };
+        *self = if value {
+            FeatureState::Enable
+        } else {
+            FeatureState::Disable
+        };
     }
-    
+
     pub fn try_set(&mut self, value: bool) -> Result<(), String> {
         match self {
             FeatureState::Default => {
                 self.set(value);
                 Ok(())
-            },
+            }
             FeatureState::Enable => {
                 if !value {
                     Err("attempted to disable a feature that has previously been explicitly enabled".to_string())
-                } else { Ok(()) }
+                } else {
+                    Ok(())
+                }
             }
             FeatureState::Disable => {
                 if !value {
                     Err("attempted to enable a feature that has previously been explicitly disabled".to_string())
-                } else { Ok(()) }
+                } else {
+                    Ok(())
+                }
             }
         }
     }
-    
+
     pub fn state(&self, default: bool) -> bool {
         match self {
             FeatureState::Default => default,
@@ -159,8 +163,9 @@ impl VkslCompilerFeatures {
         match option {
             "long_floats" => self.double.try_set(value),
             "force_unsupported_functions" => self.force_unsupported_functions.try_set(value),
-            _ => return Err((format!("Unknown optimization: {}", option), false))
-        }.map_err(|e| (format!("extension `{option}`: {e}"), true))
+            _ => return Err((format!("Unknown optimization: {}", option), false)),
+        }
+        .map_err(|e| (format!("extension `{option}`: {e}"), true))
     }
 }
 
@@ -182,7 +187,7 @@ impl VkslCompilerOptions {
         Self::parse(std::env::args())
     }
 
-    pub fn parse(mut args: impl Iterator<Item=String>) -> Result<Self, String> {
+    pub fn parse(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
         let mut options = VkslCompilerOptions {
             input: PathBuf::default(),
             output: PathBuf::default(),
@@ -212,16 +217,14 @@ impl VkslCompilerOptions {
 
                         options.output = PathBuf::from(file);
                     }
-                    "O" => {
-                        match &arg[2..] {
-                            "0" => options.optimization = VkslCompilerOptimizationOptions::O0(),
-                            "1" => options.optimization = VkslCompilerOptimizationOptions::O1(),
-                            "2" => options.optimization = VkslCompilerOptimizationOptions::O2(),
-                            "3" => options.optimization = VkslCompilerOptimizationOptions::O3(),
-                            "e" => options.optimization = VkslCompilerOptimizationOptions::Oe(),
-                            opt => return Err(format!("Unknown optimization level `{opt}`")),
-                        }
-                    }
+                    "O" => match &arg[2..] {
+                        "0" => options.optimization = VkslCompilerOptimizationOptions::O0(),
+                        "1" => options.optimization = VkslCompilerOptimizationOptions::O1(),
+                        "2" => options.optimization = VkslCompilerOptimizationOptions::O2(),
+                        "3" => options.optimization = VkslCompilerOptimizationOptions::O3(),
+                        "e" => options.optimization = VkslCompilerOptimizationOptions::Oe(),
+                        opt => return Err(format!("Unknown optimization level `{opt}`")),
+                    },
                     "f" => {
                         if arg.len() >= 5 && &arg[2..5] == "no-" {
                             options.optimization.set(&arg[5..], false)?
@@ -249,13 +252,13 @@ impl VkslCompilerOptions {
                     "s" if arg.len() == 2 => {
                         options.emit_ir = true;
                     }
-                    _ => return Err(format!("Unknown flag: `{arg}`"))
+                    _ => return Err(format!("Unknown flag: `{arg}`")),
                 }
             } else {
                 if options.input.as_os_str().is_empty() {
                     options.input = PathBuf::from(arg);
                 } else {
-                    return Err(format!("Unknown option: `{}`", arg))
+                    return Err(format!("Unknown option: `{}`", arg));
                 }
             }
         }
@@ -265,7 +268,9 @@ impl VkslCompilerOptions {
         }
 
         if options.output.as_os_str().is_empty() {
-            options.output = options.input.with_extension(options.emit_ir.yn("vir", "spv"));
+            options.output = options
+                .input
+                .with_extension(options.emit_ir.yn("vir", "spv"));
         }
 
         Ok(options)
