@@ -15,6 +15,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::PathBuf;
 use std::sync::Arc;
+use crate::scope::walker_runner_res::WalkerRunner;
 
 #[macro_export]
 macro_rules! critical_error {
@@ -103,6 +104,9 @@ impl VkslCompiler {
         let mut type_eval = ITypeResolver::new(&mut self);
         type_eval.resolve_types(&mut const_evaled, &global_scope)?;
         drop(type_eval);
+        
+        let mut walker_runner = WalkerRunner::new(&mut self);
+        let calls = walker_runner.handle(&mut const_evaled, &global_scope)?;
 
         for stmt in const_evaled {
             println!("{stmt:#?}");

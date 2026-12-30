@@ -2,7 +2,7 @@ use crate::compiler::VkslCompiler;
 use crate::parser::ast::{BuiltinType, PrimitivePrimitiveType, PrimitiveType};
 use crate::parser::err::{ParseErr, ParseErrType};
 use crate::scope::ast::Ast;
-use crate::scope::ast::expr::{BinExpr, BlockExpr, BuiltinFnCallExpr, Expr, UnaryExpr};
+use crate::scope::ast::expr::{BinExpr, BlockExpr, BuiltinFnCallExpr, Expr, UnaryExpr, VarFlavour};
 use crate::scope::ast::stmt::{ExprStmt, MethodDeclStmt, Stmt};
 use crate::scope::ast::tokens::ITokenHolder;
 use crate::scope::ast::ty::{ArrayType, StructRef, TupleDef, Type};
@@ -21,13 +21,15 @@ pub enum ExprFlavour {
     Const,
     Temp,
     Var,
+    Uniform,
 }
 
 impl ExprFlavour {
     pub fn merge(self, other: ExprFlavour) -> Self {
         match (self, other) {
             (ExprFlavour::Const, _) | (_, ExprFlavour::Const) => ExprFlavour::Const,
-            (ExprFlavour::Var, ExprFlavour::Var) => ExprFlavour::Var,
+            // i am NOT handling (a > b ? arr1 : arr2)[10] = value;
+            // (ExprFlavour::Var, ExprFlavour::Var) => ExprFlavour::Var,
             (ExprFlavour::Lit, ExprFlavour::Lit) => ExprFlavour::Lit,
             _ => ExprFlavour::Temp,
         }
@@ -37,6 +39,7 @@ impl ExprFlavour {
 // I'm not an interface, but I Resolve Types!
 pub struct ITypeResolver<'compiler> {
     compiler: &'compiler mut VkslCompiler,
+    pub allow_doubles: bool,
 
     janitor: IInitJanitor,
 
@@ -52,6 +55,20 @@ pub struct ITypeResolver<'compiler> {
 
     cache_inits: bool,
     inits: Vec<Vec<SymbolId>>,
+}
+
+macro_rules! check_double {
+    ($self:expr, $ty:ident, $tkn:expr) => {{
+        if let Type::Primitive(p) = &$ty {
+            if p.ty.primitive_ty() == PrimitivePrimitiveType::F64 && !$self.allow_doubles {
+                return Err(ParseErr {
+                    ty: ParseErrType::DoublesDisabled,
+                    ctx: $tkn,
+                    hint: Some("Consider either allowing long floats via the compiler feature or not using them".to_string())
+                })
+            }
+        }
+    }}
 }
 
 macro_rules! matches_prim {
@@ -132,10 +149,13 @@ impl IInitJanitor {
     }
 }
 
+// TODO: function `out` params, we need to change variable logic and probably add an extra type of ExprFlavour. anyways thats for later!
 impl<'compiler> ITypeResolver<'compiler> {
     pub fn new(compiler: &'compiler mut VkslCompiler) -> Self {
         ITypeResolver {
+            allow_doubles: compiler.options.features.double.state(false),
             compiler,
+            
             janitor: IInitJanitor::new(),
 
             expected_returns: vec![],
@@ -476,6 +496,9 @@ impl<'compiler> ITypeResolver<'compiler> {
                             sym.ty = Some(Type::Never);
                             return Ok(());
                         } else if let Some(expected) = sym.ty.as_ref() {
+                            let ty = ty.try_cast_no_err(expected.clone());
+                            check_double!(self, ty, sym.init.as_ref().unwrap().merge_and_full());
+                            
                             if &ty != expected && !matches!(ty, Type::Unknown) {
                                 return Err(ParseErr {
                                     ty: ParseErrType::MismatchedTypes(sym.name.val.clone(), expected.clone(), ty.clone()),
@@ -491,6 +514,9 @@ impl<'compiler> ITypeResolver<'compiler> {
                                     hint: Some("Functions called using the `force_unsupported_functions` feature do not have known types".to_string()),
                                 });
                             }
+                            
+                            check_double!(self, ty, sym.init.as_ref().unwrap().merge_and_full());
+                            
                             sym.ty = Some(ty);
                         }
                     });
@@ -514,6 +540,9 @@ impl<'compiler> ITypeResolver<'compiler> {
                         }
 
                         let expected = sym.ty.as_ref().unwrap();
+                        let ty = ty.try_cast_no_err(expected.clone());
+                        check_double!(self, ty, sym.init.as_ref().unwrap().merge_and_full());
+                        
                         if &ty != expected && !matches!(ty, Type::Unknown) {
                             return Err(ParseErr {
                                 ty: ParseErrType::MismatchedTypes(sym.name.val.clone(), expected.clone(), ty.clone()),
@@ -887,6 +916,34 @@ impl<'compiler> ITypeResolver<'compiler> {
                 }) {
                     return res;
                 }
+                
+                if let Some(res) = symbol!((scope => v.ident.symbol) try as Uniform, sym => {
+                    v.ty = Some(sym.ty.clone());
+                    v.flavour = VarFlavour::Uniform;
+                    Ok((sym.ty.clone(), ExprFlavour::Uniform))
+                }) {
+                    return res;
+                }
+                
+                macro_rules! io_symbol {
+                    ($ty:ident, $flavour:ident) => {
+                        if let Some(res) = symbol!((scope => v.ident.symbol) try as $ty, sym => {
+                            let Some(ty) = sym.ty.clone() else {
+                                panic!("typeless IO got past parser!");
+                            };
+                            v.flavour = VarFlavour::$ty;
+                            v.ty = Some(ty.clone());
+                            Ok((ty.clone(), ExprFlavour::$flavour))
+                        }) {
+                            return res;
+                        }
+                    };
+                }
+
+                io_symbol!(PushConstant, Const);
+                io_symbol!(Input, Const);
+                io_symbol!(Provide, Var);
+                io_symbol!(Output, Var);
 
                 symbol!((scope => v.ident.symbol) as FnParam, sym => {
                     v.ty = Some(sym.ty.clone());
@@ -900,7 +957,16 @@ impl<'compiler> ITypeResolver<'compiler> {
             }
             Expr::BuiltinFnCall(_) => self.handle_builtin_fn(expr, scope),
             Expr::Index(i) => {
-                let (index, flavour) = self.handle_expr(&mut i.index, scope)?;
+                let mut nu = None;
+                let (index, flavour) = match &mut *i.index {
+                    Expr::Nonuniform(n) => {
+                        nu = Some(n.nonuniform_tkn.clone());
+                        i.index = n.expr.clone();
+                        i.nonuniform = true;
+                        self.handle_expr(&mut i.index, scope)?
+                    }
+                    e => self.handle_expr(e, scope)?,
+                };
                 if matches!(index, Type::Never) {
                     *expr = *i.array.clone();
                     return Ok((Type::Never, flavour));
@@ -956,6 +1022,16 @@ impl<'compiler> ITypeResolver<'compiler> {
                         ),
                     });
                 };
+                
+                if i.nonuniform {
+                    if flavour != ExprFlavour::Uniform {
+                        return Err(ParseErr {
+                            ty: ParseErrType::NotAllowed,
+                            ctx: nu.unwrap_or(TokCtx::empty()),
+                            hint: Some("nonuniform can only be used on arrays that originate from a uniform".to_string()),
+                        })
+                    }
+                }
 
                 i.ty = Some(*ty.component.clone());
 
@@ -1183,6 +1259,7 @@ impl<'compiler> ITypeResolver<'compiler> {
 
                 match either_or {
                     Either::Left((ty, flavour)) => {
+                        
                         if matches!(ty, Type::Never) {
                             *expr = *a.lhs.clone();
                             return Ok((Type::Never, flavour));
@@ -1196,7 +1273,7 @@ impl<'compiler> ITypeResolver<'compiler> {
                             });
                         }
 
-                        let (value, flavour2) = self.handle_expr(&mut a.rhs, scope)?;
+                        let (mut value, flavour2) = self.handle_expr(&mut a.rhs, scope)?;
                         if matches!(value, Type::Never) {
                             *expr = Expr::Block(BlockExpr {
                                 open_tkn: TokCtx::empty(),
@@ -1216,6 +1293,8 @@ impl<'compiler> ITypeResolver<'compiler> {
                             });
                             return Ok((Type::Never, flavour2));
                         }
+                        
+                        value = value.try_cast_no_err(ty.clone());
 
                         if ty != value && !matches!(value, Type::Unknown) {
                             return Err(ParseErr {
@@ -1226,6 +1305,8 @@ impl<'compiler> ITypeResolver<'compiler> {
                                 ty: ParseErrType::MismatchedTypes("assign".to_string(), ty, value),
                             });
                         }
+                        
+                        check_double!(self, value, a.eq_tkn.clone());
 
                         Ok((value, ExprFlavour::Temp))
                     }
@@ -1239,7 +1320,7 @@ impl<'compiler> ITypeResolver<'compiler> {
                                 });
                             }
 
-                            let (value, flavour2) = self.handle_expr(&mut a.rhs, scope)?;
+                            let (mut value, flavour2) = self.handle_expr(&mut a.rhs, scope)?;
                             if matches!(value, Type::Never) {
                                 *expr = Expr::Block(BlockExpr {
                                     open_tkn: TokCtx::empty(),
@@ -1261,6 +1342,8 @@ impl<'compiler> ITypeResolver<'compiler> {
                             }
 
                             if let Some(ty) = sym.ty.clone() {
+                                value = value.try_cast_no_err(ty.clone());
+                                
                                 if ty != value && !matches!(value, Type::Unknown) {
                                     return Err(ParseErr {
                                         ctx: a.eq_tkn.clone(),
@@ -1282,6 +1365,16 @@ impl<'compiler> ITypeResolver<'compiler> {
                             if !sym.initialized && self.cache_inits {
                                 sym.initialized = true;
                                 self.inits.last_mut().unwrap().push(i);
+                            }
+                            
+                            if let Type::Primitive(p) = &value {
+                                if p.ty.primitive_ty() == PrimitivePrimitiveType::F64 && !self.allow_doubles {
+                                    return Err(ParseErr {
+                                        ty: ParseErrType::DoublesDisabled,
+                                        ctx: a.eq_tkn.clone(),
+                                        hint: Some("Consider either allowing long floats via the compiler feature or not using them".to_string())
+                                    })
+                                }
                             }
 
                             Ok((value, ExprFlavour::Temp))
@@ -1320,9 +1413,12 @@ impl<'compiler> ITypeResolver<'compiler> {
                         hint: Some("consider removing this erroneous function call".to_string()),
                     });
                 };
+                
+                a.parent_id = symbol;
 
                 let ty = symbol!((scope => symbol) as Struct, sym => {
                     let fn_id = sym.internal_scope.borrow().resolve_symbol_id(&a.ident.downgrade(), SymbolSpecies::Fn)?;
+                    a.ident.symbol = fn_id;
 
                     symbol!((scope => fn_id) as Function, sym => {
                         if sym.params.len() != components.len() {
@@ -1811,8 +1907,6 @@ impl<'compiler> ITypeResolver<'compiler> {
                 ctx: n.nonuniform_tkn.clone(),
                 hint: None,
             }),
-
-            a => todo!("{:?}", a),
         }
     }
 

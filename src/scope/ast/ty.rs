@@ -11,6 +11,8 @@ use std::cell::RefCell;
 use std::fmt::{Display, Formatter, Write};
 use std::rc::Rc;
 
+// no usages found :wilted_rose:
+// what is the point of this
 pub type SharedType = Rc<RefCell<Type>>;
 
 // once tokctx isnt stupid and fat remove the Box<> cuz it should be smaller enough
@@ -22,7 +24,7 @@ pub enum Type {
     Unknown,
     // ONLY used for 0 length array at initialization + void function return type
     Void,
-    // ! type, only appears after type res (youd hope so, wouldnt you, max)
+    // ! type, only appears after type res (youd hope so, wouldnt you, max) // this spontaneously spawned comment makes me uncomfortable - max
     Never,
     Builtin(BuiltinRef),
     Primitive(PrimitiveRef),
@@ -96,6 +98,15 @@ impl Type {
         }
     }
 
+    pub fn try_cast_no_err(&self, right: Type) -> Self {
+        if let Type::Primitive(l) = self && let Type::Primitive(r) = right {
+            if l.ty.single_vec_size() == Some(1) && let Ok((l, _)) = PrimitiveType::try_cast(l.ty, r.ty) {
+                return l.into();
+            }
+        }
+        self.clone()
+    }
+    
     // TODO: this is only called from merge type eval, abuse this fact to allow for example ivec -> vec upcast
     pub fn try_cast(left: Type, right: Type) -> Result<(Type, Type), ParseErrType> {
         let (l, r);
@@ -327,7 +338,7 @@ impl PartialEq for ArrayType {
                 false
             }
         } else {
-            panic!("Hello bear, you must not use type comparisons before constants are evaluated!")
+            panic!("Hello bear, you must not use type comparisons before constants are evaluated!") // bruh why me :sob: wharrado
         }
     }
 }

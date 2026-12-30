@@ -15,6 +15,9 @@ im very happy to say that the vulkan volunteer is helping. we have been mostly w
 
 Nevermind he is back to being on vacation from helping me :(
 
+// bear added
+no im not vulkanised is coming up and we gotta finish ts lmao
+
 
 # Unstable features
 (mocking rust)

@@ -119,8 +119,10 @@ pub enum ParseErrType {
     NotMutable(String),
     MaybeUninit(String),
     ExtensionErr(String),
-    CompilerVersionAlpha,
     TypeAnnotationsNeeded,
+    DoublesDisabled,
+    RecuriveFunctionCall(String),
+    CompilerVersionAlpha,
 }
 
 impl ParseErrType {
@@ -416,6 +418,12 @@ impl ParseErrType {
             ParseErrType::TypeAnnotationsNeeded => {
                 "type annotations needed for variable that takes output from an unsupported function using the unstable `force_unsupported_functions` feature".to_string()
             }
+            ParseErrType::DoublesDisabled => {
+                "the long float type is disabled. Enable it via the provided unstable `long_floats` feature".to_string()
+            }
+            ParseErrType::RecuriveFunctionCall(f) => {
+                format!("function `{f}` can call itself recursively")
+            }
             ParseErrType::CompilerVersionAlpha => {
                 "sad as it may be, the compiler is still in alpha and we do not support everything we should yet".to_string()
             }
@@ -517,6 +525,8 @@ impl ParseErrType {
             ParseErrType::MaybeUninit(_) => "MaybeUninit::uninit()".to_string(),
             ParseErrType::ExtensionErr(_) => "illegal extension".to_string(),
             ParseErrType::TypeAnnotationsNeeded => "missing type annotation".to_string(),
+            ParseErrType::DoublesDisabled => "illegal long float type".to_string(),
+            ParseErrType::RecuriveFunctionCall(f) => format!("this function call can eventually recall `{f}`"),
             ParseErrType::CompilerVersionAlpha => "be excited for the update!".to_string(),
         }
     }

@@ -81,10 +81,22 @@ pub struct AccessExpr {
     pub parent_ty: Option<Either<PrimitiveType, SymbolId>>,
 }
 
+#[derive(Copy, Clone, Eq, PartialEq, Debug, Default)]
+pub enum VarFlavour {
+    #[default]
+    Var,
+    Uniform,
+    PushConstant,
+    Provide,
+    Input,
+    Output
+}
+
 #[derive(Clone, Debug)]
 pub struct VarExpr {
     pub ident: Ident,
     pub ty: Option<Type>,
+    pub flavour: VarFlavour,
 }
 
 #[derive(Clone, Debug)]
@@ -101,6 +113,7 @@ pub struct IndexExpr {
     pub index: Box<Expr>,
     pub close_tkn: TokCtx,
     pub ty: Option<Type>,
+    pub nonuniform: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -185,6 +198,7 @@ pub struct AccessFnCallExpr {
     pub args: Vec<(Expr, Option<TokCtx>)>,
     pub close_tkn: TokCtx,
     pub ty: Option<Type>,
+    pub parent_id: SymbolId,
 }
 
 #[derive(Clone, Debug)]

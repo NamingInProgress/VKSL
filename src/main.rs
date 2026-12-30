@@ -13,6 +13,7 @@ pub mod parser;
 pub mod scope;
 pub mod token;
 pub mod utils;
+pub mod iast;
 
 fn main() {
     // keep until TokCtx refactor is done

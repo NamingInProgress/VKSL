@@ -81,7 +81,11 @@ struct A {
 
 const TEST_MAT: mat4 = mat4(vec4(1));
 
+extension long_floats enable;
+
 fn b() {
+    let fucking_long_float: f64 = 0;
+    fucking_long_float = 5;
     let a' = A(1);
 
     let a'' = A {

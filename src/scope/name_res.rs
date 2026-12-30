@@ -1,11 +1,6 @@
 use crate::parser::err::{ParseErr, ParseErrType};
 use crate::parser::mods::ResMods;
-use crate::scope::ast::expr::{
-    AccessExpr, AccessFnCallExpr, ArrayExpr, AsExpr, AssignExpr, BinExpr, BlockExpr,
-    BuiltinFnCallExpr, ConstructExpr, ConstructorExpr, Expr, FieldInit, FnCallExpr, IfExpr,
-    IndexExpr, LitExpr, NonuniformExpr, PostFixExpr, PreFixExpr, TernaryExpr, ThisExpr,
-    TupleAccessExpr, TupleExpr, UnaryExpr, VarExpr,
-};
+use crate::scope::ast::expr::{AccessExpr, AccessFnCallExpr, ArrayExpr, AsExpr, AssignExpr, BinExpr, BlockExpr, BuiltinFnCallExpr, ConstructExpr, ConstructorExpr, Expr, FieldInit, FnCallExpr, IfExpr, IndexExpr, LitExpr, NonuniformExpr, PostFixExpr, PreFixExpr, TernaryExpr, ThisExpr, TupleAccessExpr, TupleExpr, UnaryExpr, VarExpr, VarFlavour};
 use crate::scope::ast::stmt::{
     BlockStmt, BreakStmt, CompoundStmt, ConstDeclStmt, ContinueStmt, ExprStmt, ForStmt, IfStmt,
     InputStmt, MethodDeclStmt, OutputStmt, ProvideStmt, PushConstantsStmt, ReturnStmt, SemiStmt,
@@ -16,10 +11,7 @@ use crate::scope::ast::ty::{
 };
 use crate::scope::ast::{Ast, Ident};
 use crate::scope::builtins::BuiltinFn;
-use crate::scope::{
-    COUNTER_ID, FieldSym, FnParamSym, FnSym, SharedScope, StructSym, Symbol, SymbolId,
-    SymbolSpecies, UniformSym, VarSym,
-};
+use crate::scope::{FnParamFlavour, FieldSym, FnParamSym, FnSym, SharedScope, StructSym, Symbol, SymbolId, SymbolSpecies, UniformSym, VarSym, COUNTER_ID};
 use crate::{critical_error, parser};
 use mvutils::enum_val_ref;
 use mvutils::unsafe_utils::DangerousCell;
@@ -119,6 +111,8 @@ pub fn make_fn(
                 colon_tkn: p.colon_tkn,
                 ty: conv_type(p.ty, current_scope)?,
                 comma_tkn: p.comma_tkn,
+                flavour: FnParamFlavour::default(),
+                was_assigned: false,
             }))
         })?;
 
@@ -144,6 +138,7 @@ pub fn make_fn(
         arrow_tkn: stmt.arrow_tkn,
         return_type,
         on_struct: false,
+        writes_this: false,
         scope: fn_scope.clone(),
     });
 
@@ -326,6 +321,8 @@ fn make_struct(
                         colon_tkn: p.colon_tkn,
                         ty: conv_type(p.ty, r_struct_scope)?,
                         comma_tkn: p.comma_tkn,
+                        flavour: FnParamFlavour::default(),
+                        was_assigned: false,
                     }))
                 })?;
 
@@ -354,6 +351,7 @@ fn make_struct(
                     arrow_tkn: method.arrow_tkn,
                     return_type,
                     on_struct: true,
+                    writes_this: false,
                     scope: fn_scope.clone(),
                 }))
             },
@@ -429,6 +427,7 @@ fn resolve_access(old: PIdent, scope: &SharedScope) -> Ident {
     Ident::convert(old, scope.borrow().access_id)
 }
 
+// who tf made this fancy ass shit
 /* =-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=-=- */
 
 pub fn conv_stmt_opt(expr: Option<PStmt>, current_scope: &SharedScope) -> Result<Option<Stmt>> {
@@ -752,6 +751,7 @@ pub fn conv_expr(expr: PExpr, current_scope: &SharedScope) -> Result<Expr> {
         PExpr::Variable(e) => Expr::Variable(VarExpr {
             ident: resolve_ident(e.ident, current_scope, SymbolSpecies::Ident)?,
             ty: None,
+            flavour: VarFlavour::Var,
         }),
         PExpr::Literal(e) => Expr::Literal(LitExpr {
             lit: e.lit.into(),
@@ -764,6 +764,7 @@ pub fn conv_expr(expr: PExpr, current_scope: &SharedScope) -> Result<Expr> {
             index: Box::new(conv_expr(*e.index, current_scope)?),
             close_tkn: e.close_tkn,
             ty: None,
+            nonuniform: false,
         }),
         PExpr::Ternary(e) => Expr::Ternary(TernaryExpr {
             cond: Box::new(conv_expr(*e.cond, current_scope)?),
@@ -859,6 +860,7 @@ pub fn conv_expr(expr: PExpr, current_scope: &SharedScope) -> Result<Expr> {
                 args,
                 close_tkn: e.close_tkn,
                 ty: None,
+                parent_id: current_scope.borrow().access_id,
             })
         }
         PExpr::This(e) => Expr::This(ThisExpr {

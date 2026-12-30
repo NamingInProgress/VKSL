@@ -5,6 +5,7 @@ pub mod name_res;
 pub mod old;
 pub mod struct_res;
 pub mod type_res;
+pub mod walker_runner_res;
 
 use crate::parser;
 use crate::parser::ast::UniformType;
@@ -31,7 +32,7 @@ pub type SharedSymbol = Rc<DangerousCell<Symbol>>;
 pub type SymbolTable = Rc<RefCell<HashMap<SymbolId, SharedSymbol>>>;
 pub type SpeciesTable = Rc<RefCell<HashMap<SymbolId, SymbolSpecies>>>;
 
-const COUNTER_ID: &str = "SymbolId";
+pub const COUNTER_ID: &str = "SymbolId";
 
 #[derive(Clone)]
 pub struct ResolvedScope {
@@ -300,7 +301,27 @@ pub struct FnSym {
     pub arrow_tkn: Option<TokCtx>,
     pub return_type: Type,
     pub on_struct: bool,
+    pub writes_this: bool,
     pub scope: SharedScope,
+}
+
+#[derive(Copy, Clone, Eq, PartialEq, Debug, Default)]
+pub enum FnParamFlavour {
+    #[default]
+    In,
+    // currently unused since we dont want to do a lot of rewriting rn, but should exist for later
+    Out,
+    InOut,
+}
+
+impl FnParamFlavour {
+    pub fn is_read(&self) -> bool {
+        matches!(self, FnParamFlavour::In | FnParamFlavour::InOut)
+    }
+
+    pub fn is_write(&self) -> bool {
+        matches!(self, FnParamFlavour::Out | FnParamFlavour::InOut)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -310,6 +331,12 @@ pub struct FnParamSym {
     pub colon_tkn: TokCtx,
     pub ty: Type,
     pub comma_tkn: Option<TokCtx>,
+
+    pub flavour: FnParamFlavour,
+    // im genuinely gonna forget shit i need more comments
+    // this is only used by walker runner to keep track of the currently not existing out fields to make
+    // my life easier when the inevitable time comes to add them
+    pub was_assigned: bool,
 }
 
 #[derive(Clone, Debug)]

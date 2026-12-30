@@ -126,7 +126,7 @@ impl Display for TupleType {
     }
 }
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub enum PrimitivePrimitiveType {
     F32,
     F64,
@@ -135,7 +135,7 @@ pub enum PrimitivePrimitiveType {
     Bool,
 }
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq, TryFromString)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, TryFromString, Hash)]
 pub enum PrimitiveType {
     #[casing(Lower)]
     F32,
@@ -830,7 +830,7 @@ impl From<PrimitivePrimitiveType> for PrimitiveType {
 }
 
 // non numbers or whatever that can like have shit done to it
-#[derive(Copy, Clone, Debug, Eq, PartialEq, TryFromString)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, TryFromString, Hash)]
 #[allow(non_snake_case)]
 pub enum BuiltinType {
     #[custom("image1D")]
