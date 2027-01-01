@@ -549,7 +549,7 @@ impl<I: Iterator<Item = char>> Parser<I> {
     }
 
     pub fn parse_shader_input(&mut self, provide: bool) -> parser::Result<Stmt> {
-        let tkn = self.expect_next(Te!(input))?.ctx;
+        let tkn = self.expect_next(Te!(input, provide))?.ctx;
         let mods = self.parse_mods()?;
 
         let ntd = self.parse_name_type_def_single(true, DefaultRuleset::default())?;

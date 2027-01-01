@@ -1,3 +1,4 @@
+use crate::iast::ast::expr::VarExpr;
 use crate::scope::SymbolId;
 use crate::token::TokCtx;
 
@@ -8,7 +9,7 @@ pub enum IStmt {
     Loop(Box<IStmt>),
     VarDecl(SymbolId),
     ConstDecl(SymbolId),
-    Return(Option<SymbolId>),
+    Return(Option<VarExpr>),
     Break,
     Continue,
     Input(SymbolId),
@@ -17,13 +18,12 @@ pub enum IStmt {
     PushConstants(SymbolId),
     Uniform(SymbolId),
     Block(Vec<IStmt>),
-    Expr(SymbolId),
     Semi(SemiStmt),
 }
 
 #[derive(Clone, Debug)]
 pub struct IfStmt {
-    pub cond: SymbolId,
+    pub cond: VarExpr,
     pub branch: Box<IStmt>,
     pub else_branch: Option<Box<IStmt>>,
 }

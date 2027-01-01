@@ -313,6 +313,14 @@ impl PrimitiveType {
             PrimitiveType::DMat4x3 | PrimitiveType::Mat4x3 => is_to!(Mat4x3, DMat4x3),
         }
     }
+    
+    pub fn maybe_cast(&self, to: PrimitiveType) -> PrimitiveType {
+        if self.is_castable(to) {
+            to
+        } else {
+            self.clone()
+        }
+    }
 
     pub fn in_between_cast_type(&self, to: PrimitiveType) -> Option<PrimitiveType> {
         macro_rules! if_return {
@@ -417,7 +425,11 @@ impl PrimitiveType {
             | PrimitiveType::DMat2x4
             | PrimitiveType::DMat3x4 => 4,
 
-            _ => unreachable!(),
+            PrimitiveType::F32 |
+            PrimitiveType::F64 |
+            PrimitiveType::Int |
+            PrimitiveType::UInt |
+            PrimitiveType::Bool => 1,
         }
     }
 

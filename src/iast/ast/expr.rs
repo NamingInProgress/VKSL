@@ -29,29 +29,29 @@ pub enum IExpr {
 #[derive(Clone, Debug)]
 pub struct UnaryExpr {
     pub op: Operator,
-    pub expr: SymbolId,
+    pub expr: VarExpr,
     pub ty: IType,
 }
 
 #[derive(Clone, Debug)]
 pub struct BinExpr {
     pub op: Operator,
-    pub lhs: SymbolId,
-    pub rhs: SymbolId,
+    pub lhs: VarExpr,
+    pub rhs: VarExpr,
     pub ty: IType,
 }
 
 #[derive(Clone, Debug)]
 pub struct FnCallExpr {
     pub ident: SymbolId,
-    pub args: SymbolId,
+    pub args: Vec<VarExpr>,
     pub ty: IType,
 }
 
 #[derive(Clone, Debug)]
 pub struct BuiltinFnCallExpr {
     pub function: BuiltinFn,
-    pub args: SymbolId,
+    pub args: Vec<VarExpr>,
     pub ty: IType,
 }
 
@@ -67,13 +67,12 @@ pub struct AccessExpr {
 pub struct VarExpr {
     pub ident: SymbolId,
     pub ty: IType,
-    pub flavour: VarFlavour,
 }
 
 #[derive(Clone, Debug)]
 pub struct IndexExpr {
     pub array: Box<IExpr>,
-    pub index: SymbolId,
+    pub index: VarExpr,
     pub ty: IType,
     pub nonuniform: bool,
 }
@@ -94,20 +93,20 @@ pub struct PostFixExpr {
 
 #[derive(Clone, Debug)]
 pub struct ArrayExpr {
-    pub args: Vec<SymbolId>,
+    pub args: Vec<VarExpr>,
     pub ty: IType,
 }
 
 #[derive(Clone, Debug)]
 pub struct AssignExpr {
     pub lhs: Box<IExpr>,
-    pub rhs: SymbolId,
+    pub rhs: VarExpr,
     pub ty: IType,
 }
 
 #[derive(Clone, Debug)]
 pub struct AsExpr {
-    pub expr: SymbolId,
+    pub expr: VarExpr,
     pub target_ty: IType,
 }
 
@@ -120,12 +119,12 @@ pub struct ConstructExpr {
 #[derive(Clone, Debug)]
 pub struct FieldInit {
     pub ident: SymbolId,
-    pub expr: SymbolId,
+    pub expr: VarExpr,
 }
 
 #[derive(Clone, Debug)]
 pub struct ConstructorExpr {
     pub ident: SymbolId,
-    pub args: Vec<SymbolId>,
+    pub args: Vec<VarExpr>,
 }
 

@@ -290,6 +290,17 @@ pub struct VarSym {
     pub constant: Option<LitExpr>,
 }
 
+#[derive(Eq, PartialEq, Default, Debug, Clone)]
+pub struct Accesses {
+    uniform: bool,
+    push_constant: bool,
+    input: bool,
+    provide_r: bool,
+    provide_w: bool,
+    output: bool,
+}
+
+
 #[derive(Clone, Debug)]
 pub struct FnSym {
     pub id: SymbolId,
@@ -303,6 +314,7 @@ pub struct FnSym {
     pub on_struct: bool,
     pub writes_this: bool,
     pub scope: SharedScope,
+    pub accesses: Accesses,
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Debug, Default)]

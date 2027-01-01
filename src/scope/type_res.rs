@@ -121,7 +121,7 @@ impl IInitJanitor {
             .as_ref()
             .expect("Janitor was fired or didnt show up to work!");
         for init in inits {
-            symbol!((scope => *init) as mut Variable, sym => {
+            symbol!((scope => *init) try as mut Variable, sym => {
                sym.initialized = false;
             });
         }
@@ -1265,10 +1265,10 @@ impl<'compiler> ITypeResolver<'compiler> {
                             return Ok((Type::Never, flavour));
                         }
 
-                        if flavour != ExprFlavour::Var {
+                        if !matches!(flavour, ExprFlavour::Var | ExprFlavour::Uniform) {
                             return Err(ParseErr {
                                 ty: ParseErrType::NotAVariable,
-                                ctx: a.eq_tkn.clone(),
+                                ctx: a.lhs.merge_and_full(),
                                 hint: Some("you can only assign values to variables".to_string()),
                             });
                         }
@@ -1311,15 +1311,80 @@ impl<'compiler> ITypeResolver<'compiler> {
                         Ok((value, ExprFlavour::Temp))
                     }
                     Either::Right(i) => {
-                        symbol!((scope => i) as mut Variable, sym => {
-                            if sym.cnst {
-                                return Err(ParseErr {
-                                    ty: ParseErrType::NotMutable(sym.name.val.clone()),
-                                    ctx: a.eq_tkn.clone(),
-                                    hint: Some("as the name suggests, a constant is constant, and thus may not be modified".to_string()),
-                                });
-                            }
+                        macro_rules! try_symbol {
+                            ($ty:ident $($try:tt)?) => {
+                                symbol!((scope => i) $($try)? as mut $ty, sym => {
+                                    if sym.cnst {
+                                        return Err(ParseErr {
+                                            ty: ParseErrType::NotMutable(sym.name.val.clone()),
+                                            ctx: a.eq_tkn.clone(),
+                                            hint: Some("as the name suggests, a constant is constant, and thus may not be modified".to_string()),
+                                        });
+                                    }
 
+                                    let (mut value, flavour2) = self.handle_expr(&mut a.rhs, scope)?;
+                                    if matches!(value, Type::Never) {
+                                        *expr = Expr::Block(BlockExpr {
+                                            open_tkn: TokCtx::empty(),
+                                            scope: scope.clone(),
+                                            stmts: vec![
+                                                Stmt::Expr(ExprStmt {
+                                                    expr: *a.lhs.clone(),
+                                                    semi_tkn: a.eq_tkn.clone(),
+                                                }),
+                                                Stmt::Expr(ExprStmt {
+                                                    expr: *a.rhs.clone(),
+                                                    semi_tkn: TokCtx::empty(),
+                                                }),
+                                            ],
+                                            close_tkn: TokCtx::empty(),
+                                            ty: Some(Type::Never),
+                                        });
+                                        return Ok((Type::Never, flavour2));
+                                    }
+
+                                    if let Some(ty) = sym.ty.clone() {
+                                        value = value.try_cast_no_err(ty.clone());
+
+                                        if ty != value && !matches!(value, Type::Unknown) {
+                                            return Err(ParseErr {
+                                                ctx: a.eq_tkn.clone(),
+                                                hint: Some(format!("consider changing type of the expression to {ty}")),
+                                                ty: ParseErrType::MismatchedTypes(sym.name.val.clone(), ty, value),
+                                            })
+                                        }
+                                    } else {
+                                        if matches!(value, Type::Unknown) {
+                                            return Err(ParseErr {
+                                                ty: ParseErrType::TypeAnnotationsNeeded,
+                                                ctx: sym.name.tkn.clone(),
+                                                hint: Some("Functions called using the `force_unsupported_functions` feature do not have known types".to_string()),
+                                            });
+                                        }
+                                        sym.ty = Some(value.clone());
+                                    }
+
+                                    if !sym.initialized && self.cache_inits {
+                                        sym.initialized = true;
+                                        self.inits.last_mut().unwrap().push(i);
+                                    }
+
+                                    if let Type::Primitive(p) = &value {
+                                        if p.ty.primitive_ty() == PrimitivePrimitiveType::F64 && !self.allow_doubles {
+                                            return Err(ParseErr {
+                                                ty: ParseErrType::DoublesDisabled,
+                                                ctx: a.eq_tkn.clone(),
+                                                hint: Some("Consider either allowing long floats via the compiler feature or not using them".to_string())
+                                            })
+                                        }
+                                    }
+
+                                    Ok((value, ExprFlavour::Temp))
+                                })
+                            }
+                        }
+
+                        if let Some(res) = symbol!((scope => i) try as mut Uniform, sym => {
                             let (mut value, flavour2) = self.handle_expr(&mut a.rhs, scope)?;
                             if matches!(value, Type::Never) {
                                 *expr = Expr::Block(BlockExpr {
@@ -1341,32 +1406,16 @@ impl<'compiler> ITypeResolver<'compiler> {
                                 return Ok((Type::Never, flavour2));
                             }
 
-                            if let Some(ty) = sym.ty.clone() {
-                                value = value.try_cast_no_err(ty.clone());
-                                
-                                if ty != value && !matches!(value, Type::Unknown) {
-                                    return Err(ParseErr {
-                                        ctx: a.eq_tkn.clone(),
-                                        hint: Some(format!("consider changing type of the expression to {ty}")),
-                                        ty: ParseErrType::MismatchedTypes("assign".to_string(), ty, value),
-                                    })
-                                }
-                            } else {
-                                if matches!(value, Type::Unknown) {
-                                    return Err(ParseErr {
-                                        ty: ParseErrType::TypeAnnotationsNeeded,
-                                        ctx: sym.name.tkn.clone(),
-                                        hint: Some("Functions called using the `force_unsupported_functions` feature do not have known types".to_string()),
-                                    });
-                                }
-                                sym.ty = Some(value.clone());
+                            value = value.try_cast_no_err(sym.ty.clone());
+
+                            if sym.ty != value && !matches!(value, Type::Unknown) {
+                                return Err(ParseErr {
+                                    ctx: a.eq_tkn.clone(),
+                                    hint: Some(format!("consider changing type of the expression to {}", sym.ty)),
+                                    ty: ParseErrType::MismatchedTypes("assign".to_string(), sym.ty.clone(), value),
+                                })
                             }
 
-                            if !sym.initialized && self.cache_inits {
-                                sym.initialized = true;
-                                self.inits.last_mut().unwrap().push(i);
-                            }
-                            
                             if let Type::Primitive(p) = &value {
                                 if p.ty.primitive_ty() == PrimitivePrimitiveType::F64 && !self.allow_doubles {
                                     return Err(ParseErr {
@@ -1378,7 +1427,27 @@ impl<'compiler> ITypeResolver<'compiler> {
                             }
 
                             Ok((value, ExprFlavour::Temp))
-                        })
+                        }) {
+                            return res;
+                        }
+
+                        if let Some(ret) = try_symbol!(PushConstant try) {
+                            return ret;
+                        }
+
+                        if let Some(ret) = try_symbol!(Input try) {
+                            return ret;
+                        }
+
+                        if let Some(ret) = try_symbol!(Provide try) {
+                            return ret;
+                        }
+
+                        if let Some(ret) = try_symbol!(Output try) {
+                            return ret;
+                        }
+
+                        try_symbol!(Variable)
                     }
                 }
             }
@@ -2458,26 +2527,26 @@ impl<'compiler> ITypeResolver<'compiler> {
 
         macro_rules! check_arg_count {
             ($min:literal, $max:literal) => {{
-                if b.args.len() < $min {
+                if args.len() < $min {
                     return Err(ParseErr {
                         ty: ParseErrType::IllegalParamCount(
                             "builtin function",
                             b.function.to_string(),
                             $min,
-                            b.args.len(),
+                            args.len(),
                         ),
                         ctx: b.close_tkn.clone(),
                         hint: Some("consider adding the missing parameters".to_string()),
                     });
-                } else if b.args.len() > $max {
+                } else if args.len() > $max {
                     return Err(ParseErr {
                         ty: ParseErrType::IllegalParamCount(
                             "builtin function",
                             b.function.to_string(),
                             $max,
-                            b.args.len(),
+                            args.len(),
                         ),
-                        ctx: b.args[$max].0.merge_and_full(),
+                        ctx: args[$max].0.merge_and_full(),
                         hint: Some("consider removing trailing parameters".to_string()),
                     });
                 }
@@ -3018,7 +3087,7 @@ impl<'compiler> ITypeResolver<'compiler> {
                             let Type::Primitive(component) = component else { unreachable!() };
                             let component = component.ty;
 
-                            if component.$f() != PrimitiveType::$basetype {
+                            if component.$f().maybe_cast(PrimitiveType::$basetype) != PrimitiveType::$basetype {
                                 return Err(ParseErr {
                                     ty: ParseErrType::MismatchedConstructorParam(b.function.to_string(), PrimitiveType::$basetype, component.$f()),
                                     ctx: token,

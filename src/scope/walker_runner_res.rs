@@ -1,22 +1,29 @@
-use std::collections::{HashMap, HashSet};
-use mvutils::hashers::U64IdentityHasher;
 use crate::compiler::VkslCompiler;
-use crate::{parser, symbol};
 use crate::parser::err::{ParseErr, ParseErrType};
-use crate::scope::ast::expr::{AccessFnCallExpr, Expr};
-use crate::scope::{FnParamFlavour, SharedScope, SymbolId};
-use crate::scope::ast::{Ast, Ident};
+use crate::scope::ast::expr::Expr;
 use crate::scope::ast::stmt::Stmt;
+use crate::scope::ast::{Ast, Ident};
+use crate::scope::{FnParamFlavour, SharedScope, SymbolId};
 use crate::token::TokCtx;
+use crate::{parser, symbol};
+use mvutils::hashers::U64IdentityHasher;
+use std::collections::{HashMap, HashSet};
+use crate::parser::ast::UniformType;
+use crate::parser::mods::Modifier;
 
 // this is a horrible name even if we ignore the british spelling (it used to be ExprFlavour2)
-// and now its even more horrible
+// and now it's even more horrible
 #[derive(Clone, PartialEq)]
 pub enum ExprFnParamOriginFlavour {
     NotParam,
     In(SymbolId),
     Out(SymbolId, TokCtx),
     InOut(SymbolId),
+    Uniform(SymbolId, TokCtx),
+    PushConstant(TokCtx),
+    Input(TokCtx),
+    Provide(TokCtx),
+    Output(TokCtx),
     This,
 }
 
@@ -57,7 +64,32 @@ impl<'compiler> WalkerRunner<'compiler> {
         Ok(self.calls)
     }
 
+    fn get_top_fn_for_handles(&mut self, ctx: TokCtx) -> parser::Result<SymbolId> {
+        if let Some(f) = self.function_stack.last() {
+            Ok(*f)
+        } else {
+            Err(ParseErr {
+                ty: ParseErrType::CannotAccessThisHere,
+                ctx,
+                hint: Some("you cannot use shader inputs or outputs in global statements".to_string()),
+            })
+        }
+    }
+
     fn handle_for_read(&mut self, flavour: ExprFnParamOriginFlavour, scope: &SharedScope) -> parser::Result<()> {
+        macro_rules! access {
+            ($ctx:ident, $id:ident) => {
+                {
+                    let f = self.get_top_fn_for_handles($ctx)?;
+
+                    symbol!((scope => f) as mut Function, sym => {
+                        sym.accesses.$id = true;
+                    });
+
+                    Ok(())
+                }
+            };
+        }
         match flavour {
             ExprFnParamOriginFlavour::Out(id, ctx) => {
                 symbol!((scope => id) as FnParam, sym => {
@@ -72,21 +104,41 @@ impl<'compiler> WalkerRunner<'compiler> {
                     }
                 })
             }
+            ExprFnParamOriginFlavour::Provide(ctx) => access!(ctx, provide_r),
+            ExprFnParamOriginFlavour::Uniform(_, ctx) => access!(ctx, uniform),
+            ExprFnParamOriginFlavour::PushConstant(ctx) => access!(ctx, push_constant),
+            ExprFnParamOriginFlavour::Input(ctx) => access!(ctx, input),
+            ExprFnParamOriginFlavour::Output(ctx) => access!(ctx, output),
             _ => Ok(())
         }
     }
 
-    fn handle_for_write(&mut self, flavour: ExprFnParamOriginFlavour, scope: &SharedScope) {
+    fn handle_for_write(&mut self, flavour: ExprFnParamOriginFlavour, scope: &SharedScope) -> parser::Result<()> {
+        macro_rules! access {
+            ($ctx:ident, $id:ident) => {
+                {
+                    let f = self.get_top_fn_for_handles($ctx)?;
+
+                    symbol!((scope => f) as mut Function, sym => {
+                        sym.accesses.$id = true;
+                    });
+
+                    Ok(())
+                }
+            };
+        }
         match flavour {
             ExprFnParamOriginFlavour::Out(id, _) => {
                 symbol!((scope => id) as mut FnParam, sym => {
                     sym.was_assigned = true;
                 });
+                Ok(())
             }
             ExprFnParamOriginFlavour::In(id) => {
                 symbol!((scope => id) as mut FnParam, sym => {
                     sym.flavour = FnParamFlavour::InOut;
                 });
+                Ok(())
             }
             ExprFnParamOriginFlavour::This => {
                 if let Some(f) = self.function_stack.last() {
@@ -96,8 +148,31 @@ impl<'compiler> WalkerRunner<'compiler> {
                 } else {
                     panic!("GASP ALARM! somehow we have a this outside a function that wasn't caught!")
                 }
+                Ok(())
             }
-            _ => {}
+            ExprFnParamOriginFlavour::Provide(ctx) => access!(ctx, provide_w),
+            ExprFnParamOriginFlavour::Output(ctx) => access!(ctx, output),
+            ExprFnParamOriginFlavour::Input(ctx) | ExprFnParamOriginFlavour::PushConstant(ctx) => {
+                Err(ParseErr {
+                    ty: ParseErrType::NotAllowed,
+                    ctx,
+                    hint: Some("i think it should be fucking obvious you cant modify these".to_string()),
+                })
+            }
+            ExprFnParamOriginFlavour::Uniform(sym, ctx) => {
+                if symbol!((scope => sym) as Uniform, sym => {
+                    sym.uniform_type == UniformType::SSBO && sym.mods.test("access") != Some(Modifier::Readonly)
+                }) {
+                    access!(ctx, uniform)
+                } else {
+                    Err(ParseErr {
+                        ty: ParseErrType::NotMutable(ctx.to_string()),
+                        ctx,
+                        hint: Some("you may only modify SSBOs marked with the `writeonly` modifier".to_string()),
+                    })
+                }
+            }
+            _ => Ok(()),
         }
     }
 
@@ -236,7 +311,7 @@ impl<'compiler> WalkerRunner<'compiler> {
                                 self.handle_for_read(expr.clone(), scope)?;
                             }
                             if sym.flavour.is_write() {
-                                self.handle_for_write(expr, scope);
+                                self.handle_for_write(expr, scope)?;
                             }
                         })
                     } 
@@ -250,7 +325,7 @@ impl<'compiler> WalkerRunner<'compiler> {
                 
                 symbol!((scope => a.ident.symbol) as Function, sym => {
                     if sym.writes_this {
-                        self.handle_for_write(expr, scope);
+                        self.handle_for_write(expr, scope)?;
                     }
                     for (i, (expr, _)) in a.args.iter_mut().enumerate() {
                         let expr = self.handle_expr_2(expr, scope)?;
@@ -260,7 +335,7 @@ impl<'compiler> WalkerRunner<'compiler> {
                                 self.handle_for_read(expr.clone(), scope)?;
                             }
                             if sym.flavour.is_write() {
-                                self.handle_for_write(expr, scope);
+                                self.handle_for_write(expr, scope)?;
                             }
                         })
                     } 
@@ -280,6 +355,27 @@ impl<'compiler> WalkerRunner<'compiler> {
                 }) {
                     return Ok(r);
                 }
+
+                macro_rules! io_symbol {
+                    ($ty:ident) => {
+                        if let Some(res) = symbol!((scope => v.ident.symbol) try as $ty, _sym => {
+                            Ok(ExprFnParamOriginFlavour::$ty(v.ident.tkn.clone()))
+                        }) {
+                            return res;
+                        }
+                    };
+                }
+                
+                if let Some(res) = symbol!((scope => v.ident.symbol) try as Uniform, _sym => {
+                    Ok(ExprFnParamOriginFlavour::Uniform(v.ident.symbol, v.ident.tkn.clone()))
+                }) {
+                    return res;
+                }
+                
+                io_symbol!(PushConstant);
+                io_symbol!(Input);
+                io_symbol!(Provide);
+                io_symbol!(Output);
 
                 Ok(ExprFnParamOriginFlavour::NotParam)
             }
@@ -336,6 +432,27 @@ impl<'compiler> WalkerRunner<'compiler> {
                     return Ok(r);
                 }
 
+                macro_rules! io_symbol {
+                    ($ty:ident) => {
+                        if let Some(res) = symbol!((scope => v.ident.symbol) try as $ty, _sym => {
+                            Ok(ExprFnParamOriginFlavour::$ty(v.ident.tkn.clone()))
+                        }) {
+                            return res;
+                        }
+                    };
+                }
+
+                if let Some(res) = symbol!((scope => v.ident.symbol) try as Uniform, _sym => {
+                    Ok(ExprFnParamOriginFlavour::Uniform(v.ident.symbol, v.ident.tkn.clone()))
+                }) {
+                    return res;
+                }
+
+                io_symbol!(PushConstant);
+                io_symbol!(Input);
+                io_symbol!(Provide);
+                io_symbol!(Output);
+
                 Ok(ExprFnParamOriginFlavour::NotParam)
             },
             Expr::Literal(_) => Ok(ExprFnParamOriginFlavour::NotParam),
@@ -352,13 +469,13 @@ impl<'compiler> WalkerRunner<'compiler> {
             Expr::PreFix(p) => {
                 let expr = self.handle_expr_1(&mut p.expr, scope)?;
                 self.handle_for_read(expr.clone(), scope)?;
-                self.handle_for_write(expr, scope);
+                self.handle_for_write(expr, scope)?;
                 Ok(ExprFnParamOriginFlavour::NotParam)
             },
             Expr::PostFix(p) => {
                 let expr = self.handle_expr_1(&mut p.expr, scope)?;
                 self.handle_for_read(expr.clone(), scope)?;
-                self.handle_for_write(expr, scope);
+                self.handle_for_write(expr, scope)?;
                 Ok(ExprFnParamOriginFlavour::NotParam)
             },
             Expr::Tuple(t) => {
@@ -381,7 +498,7 @@ impl<'compiler> WalkerRunner<'compiler> {
             },
             Expr::Assign(a) => {
                 let expr = self.handle_expr_1(&mut a.lhs, scope)?;
-                self.handle_for_write(expr, scope);
+                self.handle_for_write(expr, scope)?;
                 read!(&mut a.rhs);
                 Ok(ExprFnParamOriginFlavour::NotParam)
             },

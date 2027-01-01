@@ -11,7 +11,7 @@ use crate::scope::ast::ty::{
 };
 use crate::scope::ast::{Ast, Ident};
 use crate::scope::builtins::BuiltinFn;
-use crate::scope::{FnParamFlavour, FieldSym, FnParamSym, FnSym, SharedScope, StructSym, Symbol, SymbolId, SymbolSpecies, UniformSym, VarSym, COUNTER_ID};
+use crate::scope::{FnParamFlavour, FieldSym, FnParamSym, FnSym, SharedScope, StructSym, Symbol, SymbolId, SymbolSpecies, UniformSym, VarSym, COUNTER_ID, Accesses};
 use crate::{critical_error, parser};
 use mvutils::enum_val_ref;
 use mvutils::unsafe_utils::DangerousCell;
@@ -140,6 +140,7 @@ pub fn make_fn(
         on_struct: false,
         writes_this: false,
         scope: fn_scope.clone(),
+        accesses: Accesses::default(),
     });
 
     guard.insert_symbol(symbol, Rc::new(DangerousCell::new(data)));
@@ -353,6 +354,7 @@ fn make_struct(
                     on_struct: true,
                     writes_this: false,
                     scope: fn_scope.clone(),
+                    accesses: Accesses::default(),
                 }))
             },
         )?;

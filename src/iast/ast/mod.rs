@@ -1,5 +1,7 @@
 use crate::iast::ast::stmt::IStmt;
+use crate::iast::lower::IAstCreator;
 use crate::scope::SymbolId;
+use crate::scope::ast::Literal;
 
 pub mod stmt;
 pub mod expr;
@@ -55,4 +57,60 @@ pub enum ILiteral {
         items: Vec<(SymbolId, ILiteral)>,
         ty: SymbolId
     },
+}
+
+impl<'compiler> IAstCreator<'compiler> {
+    pub fn from_old_bad_literal_grrr(&self, lit: Literal) -> ILiteral {
+        match lit {
+            Literal::BoolLit(a) => ILiteral::BoolLit(a),
+            Literal::IntLit(a) => ILiteral::IntLit(a),
+            Literal::UIntLit(a) => ILiteral::UIntLit(a),
+            Literal::FloatLit(a) => ILiteral::FloatLit(a),
+            Literal::DoubleLit(a) => ILiteral::DoubleLit(a),
+            Literal::Vec2(a) => ILiteral::Vec2(a),
+            Literal::Vec3(a) => ILiteral::Vec3(a),
+            Literal::Vec4(a) => ILiteral::Vec4(a),
+            Literal::IVec2(a) => ILiteral::IVec2(a),
+            Literal::IVec3(a) => ILiteral::IVec3(a),
+            Literal::IVec4(a) => ILiteral::IVec4(a),
+            Literal::BVec2(a) => ILiteral::BVec2(a),
+            Literal::BVec3(a) => ILiteral::BVec3(a),
+            Literal::BVec4(a) => ILiteral::BVec4(a),
+            Literal::DVec2(a) => ILiteral::DVec2(a),
+            Literal::DVec3(a) => ILiteral::DVec3(a),
+            Literal::DVec4(a) => ILiteral::DVec4(a),
+            Literal::UVec2(a) => ILiteral::UVec2(a),
+            Literal::UVec3(a) => ILiteral::UVec3(a),
+            Literal::UVec4(a) => ILiteral::UVec4(a),
+            Literal::Mat2(a) => ILiteral::Mat2(a),
+            Literal::Mat3(a) => ILiteral::Mat3(a),
+            Literal::Mat4(a) => ILiteral::Mat4(a),
+            Literal::Mat2x3(a) => ILiteral::Mat2x3(a),
+            Literal::Mat2x4(a) => ILiteral::Mat2x4(a),
+            Literal::Mat3x2(a) => ILiteral::Mat3x2(a),
+            Literal::Mat3x4(a) => ILiteral::Mat3x4(a),
+            Literal::Mat4x2(a) => ILiteral::Mat4x2(a),
+            Literal::Mat4x3(a) => ILiteral::Mat4x3(a),
+            Literal::DMat2(a) => ILiteral::DMat2(a),
+            Literal::DMat3(a) => ILiteral::DMat3(a),
+            Literal::DMat4(a) => ILiteral::DMat4(a),
+            Literal::DMat2x3(a) => ILiteral::DMat2x3(a),
+            Literal::DMat2x4(a) => ILiteral::DMat2x4(a),
+            Literal::DMat3x2(a) => ILiteral::DMat3x2(a),
+            Literal::DMat3x4(a) => ILiteral::DMat3x4(a),
+            Literal::DMat4x2(a) => ILiteral::DMat4x2(a),
+            Literal::DMat4x3(a) => ILiteral::DMat4x3(a),
+            Literal::ArrayLit { items, .. } => 
+                ILiteral::ArrayLit(items.into_iter().map(|x| self.from_old_bad_literal_grrr(x)).collect()),
+            Literal::TupleLit { items, ty } => {
+                // let 
+                // ILiteral::StructLit {
+                //     items,
+                //     ty: self.tuple_to_sym()
+                // }
+                todo!()
+            },
+            Literal::StructLit { items, ty } => todo!(),
+        }
+    }
 }

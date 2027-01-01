@@ -4,6 +4,8 @@ use enum_dispatch::enum_dispatch;
 use mvutils::unsafe_utils::DangerousCell;
 
 use crate::{iast::ast::{expr::IExpr, ty::IType}, parser::{ast::UniformType, mods::ResMods}, scope::{COUNTER_ID, FnParamFlavour, SymbolId}};
+use crate::iast::ast::stmt::IStmt;
+use crate::scope::Accesses;
 
 // max's idea for the name here
 pub type Symsym = Rc<DangerousCell<Sym>>;
@@ -47,7 +49,7 @@ pub enum Sym {
     Function(SymFn),
     FnParam(SymFnParam),
     Struct(SymStruct),
-    Field(IType),
+    Field(SymField),
     Uniform(SymUniform),
     PushConstant(SymVar),
     Input(SymVar),
@@ -66,7 +68,14 @@ pub struct SymVar {
 pub struct SymFn {
     pub id: SymbolId,
     pub params: Vec<SymbolId>,
-    pub return_type: IType
+    pub return_type: IType,
+    pub block: Vec<IStmt>,
+    pub accesses: Accesses,
+}
+
+pub struct SymField {
+    pub id: SymbolId,
+    pub ty: IType,
 }
 
 pub struct SymFnParam {

@@ -122,6 +122,7 @@ pub enum ParseErrType {
     TypeAnnotationsNeeded,
     DoublesDisabled,
     RecuriveFunctionCall(String),
+    CannotAccessThisHere,
     CompilerVersionAlpha,
 }
 
@@ -424,6 +425,9 @@ impl ParseErrType {
             ParseErrType::RecuriveFunctionCall(f) => {
                 format!("function `{f}` can call itself recursively")
             }
+            ParseErrType::CannotAccessThisHere => {
+                "this variable is not accessible from the current context".to_string()
+            }
             ParseErrType::CompilerVersionAlpha => {
                 "sad as it may be, the compiler is still in alpha and we do not support everything we should yet".to_string()
             }
@@ -527,6 +531,7 @@ impl ParseErrType {
             ParseErrType::TypeAnnotationsNeeded => "missing type annotation".to_string(),
             ParseErrType::DoublesDisabled => "illegal long float type".to_string(),
             ParseErrType::RecuriveFunctionCall(f) => format!("this function call can eventually recall `{f}`"),
+            ParseErrType::CannotAccessThisHere => "illegal access".to_string(),
             ParseErrType::CompilerVersionAlpha => "be excited for the update!".to_string(),
         }
     }

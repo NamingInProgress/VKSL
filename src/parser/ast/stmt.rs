@@ -36,7 +36,7 @@ pub enum Stmt {
     Semi(SemiStmt),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Eq, PartialEq, Clone, Debug)]
 pub enum UniformType {
     Uniform,
     SSBO,
